@@ -164,7 +164,7 @@ function buildProviderChain(env) {
         callGemini({
           ...payload,
           apiKey: String(env.GEMINI_API_KEY).trim(),
-          model: String(env.GEMINI_MODEL || "gemini-2.5-flash").trim(),
+          model: String(env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim(),
         }),
     });
   }
