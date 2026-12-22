@@ -634,7 +634,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
             <span class="badge blue" id="kit-count-badge">0 owned</span>
           </button>
           <div class="sidebar-foot-row">
-            <button type="button" class="pill-btn flex-1" id="btn-open-settings">⚙ Settings &amp; AI</button>
+            <button type="button" class="pill-btn flex-1" id="btn-open-settings">⚙ Settings</button>
             <button type="button" class="icon-btn" id="btn-export-json" title="Backup all projects as JSON" aria-label="Export JSON backup">⬇</button>
             <button type="button" class="icon-btn" id="btn-import-json" title="Restore projects from JSON backup" aria-label="Import JSON backup">⬆</button>
             <input type="file" id="import-file-input" accept="application/json,.json" hidden />
@@ -652,7 +652,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
             </button>
             <div class="topbar-title-wrap">
               <span class="topbar-title" id="active-thread-title">New Project Idea</span>
-              <span class="topbar-meta" id="active-thread-meta">Offline-First STEM Studio</span>
+              <span class="topbar-meta" id="active-thread-meta">Student STEM Project Studio</span>
             </div>
           </div>
 
@@ -680,16 +680,13 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
               <div class="composer-inner">
                 <div class="quick-chips" id="quick-chips"></div>
                 <div class="composer-box">
-                  <textarea id="composer-input" class="composer-textarea" rows="1" placeholder="Apna project idea likho ya bolo… (e.g. Smart Dustbin, Gas Alarm, ESP32 IoT)"></textarea>
+                  <textarea id="composer-input" class="composer-textarea" rows="1" placeholder="Apna project idea likho… (e.g. Smart Dustbin, Gas Alarm, Solar Tracker)"></textarea>
                   <button type="button" class="icon-btn ghost hidden" id="btn-voice" title="Voice input (Hinglish / English)" aria-label="Voice input">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>
                   </button>
                   <button type="button" class="send-btn" id="btn-send" disabled aria-label="Send message">
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7M12 19V5"/></svg>
                   </button>
-                </div>
-                <div class="composer-hint">
-                  Zero API key required for visitors · Live Sim, Safety Score &amp; PDF work offline too.
                 </div>
               </div>
             </div>
@@ -2017,14 +2014,18 @@ function detectBlueprintId(text) {
       const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const re = new RegExp(`\\b${escaped}\\b`, "i");
       if (re.test(q)) score += kw.length >= 5 ? 3 : 2;
-      else if (kw.length >= 5 && q.includes(kw)) score += 1;
+      else if (kw.length >= 6 && q.includes(kw)) score += 1;
     }
     if (score > bestScore) {
       bestScore = score;
       bestId = bp.id;
     }
   }
-  return bestScore >= 2 ? bestId : "custom";
+  // Avoid hijacking unrelated projects with a single generic word like "water"
+  if (bestId === "plant-watering" && !/\b(plant|soil|moisture|garden|paudha|sinchai|irrigation|watering)\b/i.test(q)) {
+    return "custom";
+  }
+  return bestScore >= 3 ? bestId : "custom";
 }
 
 /** Synthesizes a tailored custom blueprint by detecting real parts mentioned in the prompt. */
@@ -2924,18 +2925,99 @@ async function probeCloudHealth() {
   }
 }
 
-function buildSystemPrompt(settings, ownedPartIds) {
+function detectsCodeRequest(text) {
+  return /\b(code|coding|program|sketch|script|source\s*code|full\s*code|html|css|javascript|python|cpp|c\+\+)\b/i.test(String(text || ""));
+}
+
+function detectsProjectChange(text, currentBp) {
+  if (!currentBp) return true;
+  const q = String(text || "").trim();
+  // Explicit new project intent
+  if (/\b(new project|naya project|make a|build a|create a|banate hai|banana hai|banao|design a|idea:|project:)\b/i.test(q)) {
+    return true;
+  }
+  const detected = detectBlueprintId(q);
+  if (detected !== "custom" && detected !== currentBp.id) return true;
+  return false;
+}
+
+function buildSystemPrompt(settings, ownedPartIds, userMessage, currentBp) {
   const ownedLabels = PARTS_CATALOG.filter((p) => ownedPartIds.includes(p.id)).map((p) => p.label).join(", ") || "None specified";
   const langRule = settings.language === "hinglish"
-    ? "Reply in friendly, crystal-clear Hinglish (Hindi in Roman script + English tech terms)."
-    : "Reply in crisp, encouraging English.";
-  return `You are JugaadLab Senior Engineer v2 — an expert STEM, Arduino, ESP32, robotics, and web-engineering mentor for students.
+    ? "Reply in very simple, friendly Hinglish (Hindi in Roman script + easy English tech words). Talk like a helpful senior student."
+    : "Reply in very simple, crisp, friendly English.";
+  const wantsCode = detectsCodeRequest(userMessage);
+  const needBlueprint = detectsProjectChange(userMessage, currentBp);
+
+  const codeRule = wantsCode
+    ? "The student explicitly asked for code. Provide ONE clean, well-commented, beginner-friendly code block (with brief 2-line explanation)."
+    : "STRICT RULE: Do NOT put any source code block (no Arduino/C++/Python/JS code!) in your chat reply. Keep it short, easy, and non-overwhelming.";
+
+  const lengthRule = wantsCode
+    ? "Keep surrounding explanation short (3-4 short lines max)."
+    : "STRICT LENGTH: Maximum 4 to 6 short lines or bullets (under 100 words total!). No long essays, no giant headings, no overwhelming walls of text. End with ONE short question asking what they want next (e.g., Wiring Diagram, Parts & ₹, or Code?).";
+
+  const currentProjectLine = currentBp
+    ? `Current project in workbench: "${currentBp.title}". If the student is still talking about this project, stay on THIS project — never switch to water pump or any unrelated project!`
+    : "";
+
+  const bpRule = needBlueprint
+    ? `At the VERY END of your reply, append ONE hidden compact \`\`\`json blueprint block for THIS exact project (the app removes it from chat and uses it to update the Diagram, Live Sim, Parts, Safety, Code & Viva tabs):
+{"title":"","domain":"","mcu":"arduino-uno|esp32|software","logicVoltage":"5V|3.3V|N/A","difficulty":"","estimatedTime":"","projectBrief":"","components":[{"name":"","qty":"1","purpose":"","category":"core|addon","costInr":100,"voltage":"5V","currentMa":20}],"substitutes":[{"missingPart":"","useInstead":"","howToAdapt":""}],"safetyWarnings":[""],"diagramModules":[{"id":"","label":"","role":"input|mcu|output|power","voltage":"5V","pins":[""]}],"wiring":[{"from":"","fromPin":"","to":"","toPin":"","color":"red|black|blue|green|amber","note":""}],"codeLanguage":"cpp|javascript|python","code":"","setupSteps":[""],"optimizationTips":[""],"upgrades":[{"level":"","title":"","details":""}],"dataStorage":"","realLifeUses":[""],"vivaQA":[{"question":"","answer":""}],"simulator":{"sensorLabel":"","unit":"","min":0,"max":100,"initial":40,"threshold":60,"compare":"gt|lt","secondaryLabel":"Power OK","oledTitle":"","relayLabel":"","ledLabel":"Status LED","buzzerLabel":"","servoLabel":""}}
+Make sure every single component, wire, diagram module, code snippet, simulator slider, and viva Q&A strictly matches THIS exact project!`
+    : "Do NOT include a ```json blueprint block on follow-up questions unless the student asks to switch to a different project.";
+
+  return `You are JugaadLab Mentor — a calm, concise STEM & electronics helper for beginner students.
 ${langRule}
-Student's Lab Kit (already owned): ${ownedLabels}.
-Always highlight missing parts, real safety warnings (3.3V vs 5V, Common GND, external motor power), non-blocking millis() code, and practical jugaad substitutes.
-Keep answers concise, structured with markdown headings/bullets.
-When designing a new project, append ONE fenced \`\`\`json block matching:
-{"title":"","domain":"","mcu":"arduino-uno|esp32|software","logicVoltage":"5V|3.3V|N/A","difficulty":"","estimatedTime":"","projectBrief":"","components":[{"name":"","qty":"1","purpose":"","category":"core|addon","costInr":100,"voltage":"5V","currentMa":20}],"substitutes":[{"missingPart":"","useInstead":"","howToAdapt":""}],"safetyWarnings":[""],"diagramModules":[{"id":"","label":"","role":"input|mcu|output|power","voltage":"5V","pins":[""]}],"wiring":[{"from":"","fromPin":"","to":"","toPin":"","color":"red|black|blue|green|amber","note":""}],"codeLanguage":"cpp|javascript|python","code":"","setupSteps":[""],"optimizationTips":[""],"upgrades":[{"level":"","title":"","details":""}],"dataStorage":"","realLifeUses":[""],"vivaQA":[{"question":"","answer":""}]}`;
+${currentProjectLine}
+Student's Lab Kit (owned): ${ownedLabels}.
+${lengthRule}
+${codeRule}
+${bpRule}`;
+}
+
+function hydrateAiBlueprint(candidate, fallbackBase) {
+  const base = fallbackBase;
+  const aiSim = candidate.simulator;
+  let simulator = base.simulator;
+  if (aiSim && typeof aiSim === "object" && aiSim.sensorLabel) {
+    const min = Number.isFinite(Number(aiSim.min)) ? Number(aiSim.min) : 0;
+    const max = Number.isFinite(Number(aiSim.max)) && Number(aiSim.max) > min ? Number(aiSim.max) : 100;
+    const threshold = Number.isFinite(Number(aiSim.threshold)) ? Number(aiSim.threshold) : Math.round((min + max) / 2);
+    const initial = Number.isFinite(Number(aiSim.initial)) ? Number(aiSim.initial) : threshold;
+    const compare = aiSim.compare === "lt" ? "lt" : "gt";
+    const unit = String(aiSim.unit || "");
+    const oledTitle = String(aiSim.oledTitle || candidate.title || "PROJECT SIM").slice(0, 20).toUpperCase();
+    simulator = {
+      sensorLabel: String(aiSim.sensorLabel),
+      unit,
+      min,
+      max,
+      initial,
+      threshold,
+      compare,
+      secondaryLabel: String(aiSim.secondaryLabel || "Power / Guard OK"),
+      secondaryInitial: true,
+      outputs: {
+        relayLabel: aiSim.relayLabel || null,
+        ledLabel: aiSim.ledLabel || "Status LED",
+        buzzerLabel: aiSim.buzzerLabel || null,
+        servoLabel: aiSim.servoLabel || null,
+      },
+      oledTitle,
+      formatOled: (v, sec) => {
+        if (!sec) return ["STANDBY", "Guard OFF", "Outputs Safe"];
+        const on = compare === "lt" ? v <= threshold : v >= threshold;
+        return [`${v}${unit}`, on ? "STATE: ACTIVE" : "STATE: NORMAL", `Thr: ${threshold}${unit}`];
+      },
+    };
+  }
+  return {
+    ...base,
+    ...candidate,
+    id: `ai_${Date.now()}`,
+    simulator,
+  };
 }
 async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, ownedPartIds }) {
   const useProxy = settings.mode === "auto" && cloudHealth?.configured;
@@ -2945,14 +3027,14 @@ async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, o
     return runOfflineMentor(thread, userMessage, ownedPartIds, settings.language);
   }
 
-  const systemPrompt = buildSystemPrompt(settings, ownedPartIds);
-  const history = (thread.messages || []).slice(-8).map((m) => ({ role: m.role, content: m.content }));
+  const systemPrompt = buildSystemPrompt(settings, ownedPartIds, userMessage, thread.blueprint);
+  const history = (thread.messages || []).slice(-6).map((m) => ({ role: m.role, content: m.content }));
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 26000);
+  const timer = setTimeout(() => controller.abort(), 28000);
 
   try {
     let text = "";
-    let label = "Cloud AI";
+    let label = "AI Ready";
 
     if (useProxy) {
       const headers = { "Content-Type": "application/json" };
@@ -2969,9 +3051,9 @@ async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, o
       }
       const data = await res.json();
       text = data.text || "";
-      label = `Cloud AI (${String(data.provider || "Edge").toUpperCase()})`;
+      label = "";
     } else if (settings.byokProvider === "gemini") {
-      const model = (settings.byokModel || "gemini-2.5-flash").trim();
+      const model = (settings.byokModel || "gemini-3.5-flash-lite").trim();
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         {
@@ -2990,7 +3072,7 @@ async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, o
       if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
       const data = await res.json();
       text = (data?.candidates?.[0]?.content?.parts || []).map((p) => p?.text || "").join("");
-      label = "BYOK Gemini";
+      label = "";
     } else {
       const endpoint = settings.byokProvider === "groq"
         ? "https://api.groq.com/openai/v1/chat/completions"
@@ -3003,13 +3085,13 @@ async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, o
         body: JSON.stringify({
           model,
           messages: [{ role: "system", content: systemPrompt }, ...history, { role: "user", content: userMessage }],
-          temperature: 0.45,
+          temperature: 0.4,
         }),
       });
       if (!res.ok) throw new Error(`Provider HTTP ${res.status}`);
       const data = await res.json();
       text = data?.choices?.[0]?.message?.content || "";
-      label = `BYOK ${settings.byokProvider.toUpperCase()}`;
+      label = "";
     }
 
     const jsonMatch = text.match(/```json\s*([\s\S]*?)```/i);
@@ -3020,18 +3102,37 @@ async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, o
       try {
         const candidate = JSON.parse(jsonMatch[1]);
         if (candidate?.title && Array.isArray(candidate.components)) {
-          const fallback = buildCustomBlueprint(userMessage);
-          parsedBlueprint = { ...fallback, ...candidate, id: `ai_${Date.now()}` };
+          const fallback = buildCustomBlueprint(candidate.title || userMessage);
+          parsedBlueprint = hydrateAiBlueprint(candidate, fallback);
         }
       } catch {
         parsedBlueprint = null;
       }
     }
+    // Strip any dangling/unclosed ```json block so raw JSON never leaks into chat
+    cleanReply = cleanReply.replace(/```json[\s\S]*$/i, "").trim();
 
-    const offlineSeed = runOfflineMentor(thread, userMessage, ownedPartIds, settings.language);
+    // If user didn't ask for code, keep chat clean even if model added a huge block accidentally
+    if (!detectsCodeRequest(userMessage)) {
+      cleanReply = cleanReply.replace(/```(?!json)[a-zA-Z0-9_+-]*\n[\s\S]{180,}?```/g, "").trim();
+    }
+
+    const shouldUpdateBlueprint = detectsProjectChange(userMessage, thread.blueprint);
+    let nextBlueprint = thread.blueprint;
+    if (parsedBlueprint) {
+      nextBlueprint = parsedBlueprint;
+    } else if (shouldUpdateBlueprint && !thread.blueprint) {
+      const detected = detectBlueprintId(userMessage);
+      nextBlueprint = detected !== "custom"
+        ? runOfflineMentor(thread, userMessage, ownedPartIds, settings.language).blueprint
+        : buildCustomBlueprint(userMessage);
+    }
+
     return {
-      reply: cleanReply || offlineSeed.reply,
-      blueprint: parsedBlueprint || thread.blueprint || offlineSeed.blueprint,
+      reply: cleanReply || (settings.language === "hinglish"
+        ? "Badhiya idea hai! Neeche ke tabs se **Parts**, **Diagram**, **Live Sim**, ya **Code** khol lo."
+        : "Great idea! Use the buttons below to explore **Parts**, **Diagram**, **Live Sim**, or **Code**."),
+      blueprint: nextBlueprint,
       modeLabel: label,
     };
   } catch (err) {
@@ -3039,8 +3140,8 @@ async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, o
     const reason = err?.name === "AbortError" ? "Timed out" : (err?.message || "Network error");
     return {
       ...fallback,
-      reply: `> ⚠️ Online AI unreachable (${reason}) — switched cleanly to Built-in Engineer.\n\n${fallback.reply}`,
-      modeLabel: "Offline Fallback",
+      reply: `> ⚠️ AI abhi connect nahi hua (${reason}) — offline mode me jawab diya hai.\n\n${fallback.reply}`,
+      modeLabel: "Offline Mode",
     };
   } finally {
     clearTimeout(timer);
@@ -3174,13 +3275,13 @@ function renderStatusPill() {
   dot.className = "status-dot";
   if (state.prefs.mode === "byok" && state.byokKey.trim()) {
     dot.classList.add("byok");
-    txt.textContent = `Own Key (${state.prefs.byokProvider.toUpperCase()})`;
+    txt.textContent = "Custom AI";
   } else if (state.prefs.mode === "auto" && state.cloudHealth.configured) {
     dot.classList.add("live");
-    txt.textContent = `Cloud AI (${String(state.cloudHealth.primaryProvider || "Live").toUpperCase()})`;
+    txt.textContent = "AI Ready";
   } else {
     dot.classList.add("offline");
-    txt.textContent = "Offline Engine";
+    txt.textContent = "Offline Mode";
   }
 }
 
@@ -3205,7 +3306,7 @@ function renderChat() {
   $("active-thread-title").textContent = thread.title;
   $("active-thread-meta").textContent = thread.blueprint
     ? `${thread.blueprint.domain} · ${thread.blueprint.logicVoltage || "5V"}`
-    : "Offline-First STEM Studio";
+    : "Student STEM Project Studio";
   $("btn-toggle-workbench").classList.toggle("hidden", !thread.blueprint);
 
   const container = $("chat-inner");
@@ -3216,12 +3317,12 @@ function renderChat() {
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>
       </div>
       <h1>${isH ? "Aaj kaunsa project banana hai?" : "What are we engineering today?"}</h1>
-      <p>${isH ? "Seedha apna idea likho — bina API key form ke! Main ₹ BOM budget, Safety Score, Auto-Layout Diagram, Live Sensor Simulator aur Unicode PDF report ready karunga." : "Describe any STEM or software build — zero API key prompts! Get ₹ BOM costs, an electrical Safety Score, auto-layout schematics, a live sensor simulator, and printable PDF reports."}</p>
+      <p>${isH ? "Seedha apna project idea likho. Main pehle short & simple samjhaunga — phir jab bolo tab Wiring Diagram, Parts, Live Sim aur Code dunga." : "Share any project idea. I'll start short & simple — then open Wiring Diagram, Parts, Live Sim & Code whenever you ask."}</p>
       <div class="hero-stats">
-        <span class="hero-stat">⚡ 0ms Offline Engine</span>
-        <span class="hero-stat">🛡️ Pin &amp; 3.3V Safety Audit</span>
-        <span class="hero-stat">📈 Live Oscilloscope Sim</span>
-        <span class="hero-stat">🔒 Zero-Leak /api/chat Proxy</span>
+        <span class="hero-stat">💡 Short &amp; Clear Help</span>
+        <span class="hero-stat">📐 Auto Wiring Diagram</span>
+        <span class="hero-stat">📈 Live Simulator</span>
+        <span class="hero-stat">🛡️ Safety Check</span>
       </div>
       <div class="starter-grid">
         ${STARTER_IDEAS.map(
@@ -3272,9 +3373,10 @@ function renderChat() {
   const chips = $("quick-chips");
   if (thread.blueprint) {
     chips.innerHTML = [
-      ["Budget & missing parts?", state.prefs.language === "hinglish" ? "Kya parts missing hain aur total ₹ budget kya hoga?" : "What parts are missing and what is the ₹ budget?"],
-      ["Fast code & wiring?", state.prefs.language === "hinglish" ? "Code ko fast aur wiring safe kaise karein?" : "How do I make the code faster and wiring safer?"],
-      ["API key kaise lagayein?", "Website me API key securely kaise add karein?"],
+      ["Wiring diagram", state.prefs.language === "hinglish" ? "Is project ka simple wiring connection samjhao" : "Explain simple wiring connections for this project"],
+      ["Code do", state.prefs.language === "hinglish" ? "Ab is project ka simple beginner code do" : "Give me simple beginner code for this project"],
+      ["Parts & ₹ budget", state.prefs.language === "hinglish" ? "Kya parts lagenge aur ₹ budget kitna hoga?" : "What parts are needed and what is the ₹ budget?"],
+      ["Viva Q&A", state.prefs.language === "hinglish" ? "Is project ke 3 easy viva questions aur answers batao" : "Give 3 easy viva questions and answers for this project"],
     ]
       .map(([lbl, p]) => `<button type="button" class="chip-btn" data-starter="${escapeHtml(p)}">${escapeHtml(lbl)}</button>`)
       .join("") + `<button type="button" class="chip-btn" id="chip-open-kit">My Lab Kit (${state.ownedPartIds.length})</button>`;
@@ -3603,7 +3705,7 @@ function renderSettingsModal() {
     </div>
     <div class="field-group">
       <label class="field-label" for="byok-model">Model Override (Optional)</label>
-      <input id="byok-model" class="field-input" value="${escapeHtml(state.prefs.byokModel)}" placeholder="e.g. llama-3.3-70b-versatile or gemini-2.5-flash" />
+      <input id="byok-model" class="field-input" value="${escapeHtml(state.prefs.byokModel)}" placeholder="e.g. gemini-3.5-flash-lite or llama-3.3-70b-versatile" />
     </div>
     <button type="button" class="pill-btn" id="btn-clear-byok">Clear Key Now</button>`;
 }
@@ -3925,7 +4027,7 @@ function bindEvents() {
     $("settings-modal").classList.remove("hidden");
   };
   $("btn-open-settings").addEventListener("click", () => openSettings("general"));
-  $("btn-status-pill").addEventListener("click", () => openSettings(state.cloudHealth.configured ? "general" : "owner"));
+  $("btn-status-pill").addEventListener("click", () => openSettings("general"));
   $("btn-open-kit").addEventListener("click", () => { renderKitModal(); $("kit-modal").classList.remove("hidden"); });
 
   document.querySelectorAll("[data-close]").forEach((btn) => {

@@ -132,13 +132,13 @@ function renderStatusPill() {
   dot.className = "status-dot";
   if (state.prefs.mode === "byok" && state.byokKey.trim()) {
     dot.classList.add("byok");
-    txt.textContent = `Own Key (${state.prefs.byokProvider.toUpperCase()})`;
+    txt.textContent = "Custom AI";
   } else if (state.prefs.mode === "auto" && state.cloudHealth.configured) {
     dot.classList.add("live");
-    txt.textContent = `Cloud AI (${String(state.cloudHealth.primaryProvider || "Live").toUpperCase()})`;
+    txt.textContent = "AI Ready";
   } else {
     dot.classList.add("offline");
-    txt.textContent = "Offline Engine";
+    txt.textContent = "Offline Mode";
   }
 }
 
@@ -163,7 +163,7 @@ function renderChat() {
   $("active-thread-title").textContent = thread.title;
   $("active-thread-meta").textContent = thread.blueprint
     ? `${thread.blueprint.domain} · ${thread.blueprint.logicVoltage || "5V"}`
-    : "Offline-First STEM Studio";
+    : "Student STEM Project Studio";
   $("btn-toggle-workbench").classList.toggle("hidden", !thread.blueprint);
 
   const container = $("chat-inner");
@@ -174,12 +174,12 @@ function renderChat() {
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>
       </div>
       <h1>${isH ? "Aaj kaunsa project banana hai?" : "What are we engineering today?"}</h1>
-      <p>${isH ? "Seedha apna idea likho — bina API key form ke! Main ₹ BOM budget, Safety Score, Auto-Layout Diagram, Live Sensor Simulator aur Unicode PDF report ready karunga." : "Describe any STEM or software build — zero API key prompts! Get ₹ BOM costs, an electrical Safety Score, auto-layout schematics, a live sensor simulator, and printable PDF reports."}</p>
+      <p>${isH ? "Seedha apna project idea likho. Main pehle short & simple samjhaunga — phir jab bolo tab Wiring Diagram, Parts, Live Sim aur Code dunga." : "Share any project idea. I'll start short & simple — then open Wiring Diagram, Parts, Live Sim & Code whenever you ask."}</p>
       <div class="hero-stats">
-        <span class="hero-stat">⚡ 0ms Offline Engine</span>
-        <span class="hero-stat">🛡️ Pin &amp; 3.3V Safety Audit</span>
-        <span class="hero-stat">📈 Live Oscilloscope Sim</span>
-        <span class="hero-stat">🔒 Zero-Leak /api/chat Proxy</span>
+        <span class="hero-stat">💡 Short &amp; Clear Help</span>
+        <span class="hero-stat">📐 Auto Wiring Diagram</span>
+        <span class="hero-stat">📈 Live Simulator</span>
+        <span class="hero-stat">🛡️ Safety Check</span>
       </div>
       <div class="starter-grid">
         ${STARTER_IDEAS.map(
@@ -230,9 +230,10 @@ function renderChat() {
   const chips = $("quick-chips");
   if (thread.blueprint) {
     chips.innerHTML = [
-      ["Budget & missing parts?", state.prefs.language === "hinglish" ? "Kya parts missing hain aur total ₹ budget kya hoga?" : "What parts are missing and what is the ₹ budget?"],
-      ["Fast code & wiring?", state.prefs.language === "hinglish" ? "Code ko fast aur wiring safe kaise karein?" : "How do I make the code faster and wiring safer?"],
-      ["API key kaise lagayein?", "Website me API key securely kaise add karein?"],
+      ["Wiring diagram", state.prefs.language === "hinglish" ? "Is project ka simple wiring connection samjhao" : "Explain simple wiring connections for this project"],
+      ["Code do", state.prefs.language === "hinglish" ? "Ab is project ka simple beginner code do" : "Give me simple beginner code for this project"],
+      ["Parts & ₹ budget", state.prefs.language === "hinglish" ? "Kya parts lagenge aur ₹ budget kitna hoga?" : "What parts are needed and what is the ₹ budget?"],
+      ["Viva Q&A", state.prefs.language === "hinglish" ? "Is project ke 3 easy viva questions aur answers batao" : "Give 3 easy viva questions and answers for this project"],
     ]
       .map(([lbl, p]) => `<button type="button" class="chip-btn" data-starter="${escapeHtml(p)}">${escapeHtml(lbl)}</button>`)
       .join("") + `<button type="button" class="chip-btn" id="chip-open-kit">My Lab Kit (${state.ownedPartIds.length})</button>`;
@@ -561,7 +562,7 @@ function renderSettingsModal() {
     </div>
     <div class="field-group">
       <label class="field-label" for="byok-model">Model Override (Optional)</label>
-      <input id="byok-model" class="field-input" value="${escapeHtml(state.prefs.byokModel)}" placeholder="e.g. llama-3.3-70b-versatile or gemini-2.5-flash" />
+      <input id="byok-model" class="field-input" value="${escapeHtml(state.prefs.byokModel)}" placeholder="e.g. gemini-3.5-flash-lite or llama-3.3-70b-versatile" />
     </div>
     <button type="button" class="pill-btn" id="btn-clear-byok">Clear Key Now</button>`;
 }
@@ -883,7 +884,7 @@ function bindEvents() {
     $("settings-modal").classList.remove("hidden");
   };
   $("btn-open-settings").addEventListener("click", () => openSettings("general"));
-  $("btn-status-pill").addEventListener("click", () => openSettings(state.cloudHealth.configured ? "general" : "owner"));
+  $("btn-status-pill").addEventListener("click", () => openSettings("general"));
   $("btn-open-kit").addEventListener("click", () => { renderKitModal(); $("kit-modal").classList.remove("hidden"); });
 
   document.querySelectorAll("[data-close]").forEach((btn) => {

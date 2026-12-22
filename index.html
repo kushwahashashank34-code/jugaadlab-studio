@@ -45,7 +45,7 @@
             <span class="badge blue" id="kit-count-badge">0 owned</span>
           </button>
           <div class="sidebar-foot-row">
-            <button type="button" class="pill-btn flex-1" id="btn-open-settings">⚙ Settings &amp; AI</button>
+            <button type="button" class="pill-btn flex-1" id="btn-open-settings">⚙ Settings</button>
             <button type="button" class="icon-btn" id="btn-export-json" title="Backup all projects as JSON" aria-label="Export JSON backup">⬇</button>
             <button type="button" class="icon-btn" id="btn-import-json" title="Restore projects from JSON backup" aria-label="Import JSON backup">⬆</button>
             <input type="file" id="import-file-input" accept="application/json,.json" hidden />
@@ -63,7 +63,7 @@
             </button>
             <div class="topbar-title-wrap">
               <span class="topbar-title" id="active-thread-title">New Project Idea</span>
-              <span class="topbar-meta" id="active-thread-meta">Offline-First STEM Studio</span>
+              <span class="topbar-meta" id="active-thread-meta">Student STEM Project Studio</span>
             </div>
           </div>
 
@@ -91,16 +91,13 @@
               <div class="composer-inner">
                 <div class="quick-chips" id="quick-chips"></div>
                 <div class="composer-box">
-                  <textarea id="composer-input" class="composer-textarea" rows="1" placeholder="Apna project idea likho ya bolo… (e.g. Smart Dustbin, Gas Alarm, ESP32 IoT)"></textarea>
+                  <textarea id="composer-input" class="composer-textarea" rows="1" placeholder="Apna project idea likho… (e.g. Smart Dustbin, Gas Alarm, Solar Tracker)"></textarea>
                   <button type="button" class="icon-btn ghost hidden" id="btn-voice" title="Voice input (Hinglish / English)" aria-label="Voice input">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>
                   </button>
                   <button type="button" class="send-btn" id="btn-send" disabled aria-label="Send message">
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7M12 19V5"/></svg>
                   </button>
-                </div>
-                <div class="composer-hint">
-                  Zero API key required for visitors · Live Sim, Safety Score &amp; PDF work offline too.
                 </div>
               </div>
             </div>

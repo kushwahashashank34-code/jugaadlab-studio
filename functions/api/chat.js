@@ -91,8 +91,8 @@ async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, his
     body: JSON.stringify({
       model,
       messages,
-      temperature: 0.45,
-      max_tokens: 1800,
+      temperature: 0.4,
+      max_tokens: 2800,
     }),
   });
   if (!res.ok) {
@@ -116,7 +116,7 @@ async function callGemini({ apiKey, model, systemPrompt, history, userMessage })
   ];
   const body = {
     contents,
-    generationConfig: { temperature: 0.45, maxOutputTokens: 1800 },
+    generationConfig: { temperature: 0.4, maxOutputTokens: 2800 },
   };
   if (systemPrompt) {
     body.systemInstruction = { parts: [{ text: systemPrompt }] };

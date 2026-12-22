@@ -62,14 +62,18 @@ export function detectBlueprintId(text) {
       const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const re = new RegExp(`\\b${escaped}\\b`, "i");
       if (re.test(q)) score += kw.length >= 5 ? 3 : 2;
-      else if (kw.length >= 5 && q.includes(kw)) score += 1;
+      else if (kw.length >= 6 && q.includes(kw)) score += 1;
     }
     if (score > bestScore) {
       bestScore = score;
       bestId = bp.id;
     }
   }
-  return bestScore >= 2 ? bestId : "custom";
+  // Avoid hijacking unrelated projects with a single generic word like "water"
+  if (bestId === "plant-watering" && !/\b(plant|soil|moisture|garden|paudha|sinchai|irrigation|watering)\b/i.test(q)) {
+    return "custom";
+  }
+  return bestScore >= 3 ? bestId : "custom";
 }
 
 /** Synthesizes a tailored custom blueprint by detecting real parts mentioned in the prompt. */
