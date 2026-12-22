@@ -1,0 +1,8 @@
+name = "jugaadlab-studio"
+pages_build_output_dir = "."
+compatibility_date = "2025-02-01"
+
+[vars]
+# Optional: comma-separated allowed origins (leave empty to allow same-origin + local dev)
+# ALLOWED_ORIGINS = "https://jugaadlab.pages.dev,https://your-custom-domain.com"
+DAILY_LIMIT_PER_IP = "60"

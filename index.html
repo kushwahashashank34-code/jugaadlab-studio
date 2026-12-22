@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="JugaadLab Studio v2 — Offline-first STEM, Robotics & Software Project Studio with Live Circuit Simulator, Electrical Safety Analyzer, Auto-Layout Schematics & Secure Edge AI Proxy." />
+    <title>JugaadLab Studio v2 — STEM &amp; Engineering Project Workbench</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+
+      <!-- Sidebar -->
+      <aside class="sidebar" id="sidebar" aria-label="Project History">
+        <div class="sidebar-head">
+          <div class="brand">
+            <div class="brand-badge" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>
+            </div>
+            <div>
+              <div class="brand-name">JugaadLab Studio</div>
+              <div class="brand-sub">v2 · Engineering Workbench</div>
+            </div>
+          </div>
+          <button type="button" class="icon-btn ghost mobile-only" id="btn-close-sidebar" aria-label="Close sidebar">✕</button>
+        </div>
+
+        <div class="sidebar-controls">
+          <button type="button" class="btn-primary full" id="btn-new-thread">
+            <span>＋</span> New Project Idea
+          </button>
+          <input type="search" id="thread-search" class="search-input" placeholder="Search projects… (Ctrl+K)" aria-label="Search saved projects" />
+        </div>
+
+        <div class="sidebar-label">Saved Projects</div>
+        <div class="thread-list" id="thread-list" role="list"></div>
+
+        <div class="sidebar-foot">
+          <button type="button" class="kit-btn" id="btn-open-kit">
+            <span class="kit-btn-left">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+              My Lab Kit
+            </span>
+            <span class="badge blue" id="kit-count-badge">0 owned</span>
+          </button>
+          <div class="sidebar-foot-row">
+            <button type="button" class="pill-btn flex-1" id="btn-open-settings">⚙ Settings &amp; AI</button>
+            <button type="button" class="icon-btn" id="btn-export-json" title="Backup all projects as JSON" aria-label="Export JSON backup">⬇</button>
+            <button type="button" class="icon-btn" id="btn-import-json" title="Restore projects from JSON backup" aria-label="Import JSON backup">⬆</button>
+            <input type="file" id="import-file-input" accept="application/json,.json" hidden />
+          </div>
+          <div class="credit-line">Crafted for <strong>Shashank Kumar Kushwaha</strong></div>
+        </div>
+      </aside>
+
+      <!-- Main Column -->
+      <main class="main-area">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button type="button" class="icon-btn" id="btn-toggle-sidebar" title="Toggle sidebar" aria-label="Toggle sidebar">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            </button>
+            <div class="topbar-title-wrap">
+              <span class="topbar-title" id="active-thread-title">New Project Idea</span>
+              <span class="topbar-meta" id="active-thread-meta">Offline-First STEM Studio</span>
+            </div>
+          </div>
+
+          <div class="topbar-right">
+            <button type="button" class="pill-btn" id="btn-lang-toggle" title="Switch Hinglish / English">
+              <span id="lang-label">Hinglish</span>
+            </button>
+            <button type="button" class="icon-btn" id="btn-theme-toggle" title="Toggle Light / Dark Bench theme" aria-label="Toggle color theme">🌙</button>
+            <button type="button" class="pill-btn status-pill" id="btn-status-pill" title="View AI connection & owner setup">
+              <span class="status-dot offline" id="status-dot"></span>
+              <span id="status-text">Offline Ready</span>
+            </button>
+            <button type="button" class="pill-btn workbench-toggle hidden" id="btn-toggle-workbench">Workbench</button>
+          </div>
+        </header>
+
+        <div class="workspace" id="workspace">
+          <!-- Chat Pane -->
+          <section class="chat-pane" aria-label="Mentor Chat">
+            <div class="chat-scroll" id="chat-scroll">
+              <div class="chat-inner" id="chat-inner"></div>
+            </div>
+
+            <div class="composer-dock">
+              <div class="composer-inner">
+                <div class="quick-chips" id="quick-chips"></div>
+                <div class="composer-box">
+                  <textarea id="composer-input" class="composer-textarea" rows="1" placeholder="Apna project idea likho ya bolo… (e.g. Smart Dustbin, Gas Alarm, ESP32 IoT)"></textarea>
+                  <button type="button" class="icon-btn ghost hidden" id="btn-voice" title="Voice input (Hinglish / English)" aria-label="Voice input">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>
+                  </button>
+                  <button type="button" class="send-btn" id="btn-send" disabled aria-label="Send message">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7M12 19V5"/></svg>
+                  </button>
+                </div>
+                <div class="composer-hint">
+                  Zero API key required for visitors · Live Sim, Safety Score &amp; PDF work offline too.
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Engineering Workbench Pane -->
+          <aside class="workbench-pane hidden" id="workbench-pane" aria-label="Engineering Workbench">
+            <div class="wb-head">
+              <div class="wb-head-info">
+                <div class="wb-title" id="wb-title">Blueprint</div>
+                <div class="wb-sub" id="wb-sub"></div>
+              </div>
+              <div class="wb-head-actions">
+                <button type="button" class="icon-btn" id="btn-share-link" title="Copy shareable link" aria-label="Copy shareable link">🔗</button>
+                <button type="button" class="pill-btn accent" id="btn-export-report" title="Download Unicode Printable PDF Report">PDF</button>
+                <button type="button" class="icon-btn" id="btn-close-wb" title="Close workbench" aria-label="Close workbench">✕</button>
+              </div>
+            </div>
+            <div class="wb-tabs" role="tablist" id="wb-tabs">
+              <button type="button" role="tab" class="wb-tab active" data-tab="parts">Parts &amp; ₹</button>
+              <button type="button" role="tab" class="wb-tab" data-tab="diagram">Diagram</button>
+              <button type="button" role="tab" class="wb-tab" data-tab="sim">Live Sim</button>
+              <button type="button" role="tab" class="wb-tab" data-tab="safety">Safety</button>
+              <button type="button" role="tab" class="wb-tab" data-tab="code">Code</button>
+              <button type="button" role="tab" class="wb-tab" data-tab="brief">Viva</button>
+            </div>
+            <div class="wb-body" id="wb-body"></div>
+          </aside>
+        </div>
+      </main>
+    </div>
+
+    <!-- Settings & Owner API Setup Modal -->
+    <div class="modal-backdrop hidden" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-heading">
+      <div class="modal-card wide">
+        <div class="modal-header">
+          <h2 id="settings-heading">Settings &amp; AI Connection</h2>
+          <button type="button" class="icon-btn" data-close="settings-modal" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-tabs" id="settings-tabs">
+          <button type="button" class="modal-tab active" data-stab="general">General</button>
+          <button type="button" class="modal-tab" data-stab="owner">Owner API Setup</button>
+          <button type="button" class="modal-tab" data-stab="byok">Advanced (Own Key)</button>
+        </div>
+        <div id="settings-content" class="modal-body"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn-primary" data-close="settings-modal">Save &amp; Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- My Lab Kit Modal -->
+    <div class="modal-backdrop hidden" id="kit-modal" role="dialog" aria-modal="true" aria-labelledby="kit-heading">
+      <div class="modal-card wide">
+        <div class="modal-header">
+          <h2 id="kit-heading">My School Lab Kit</h2>
+          <button type="button" class="icon-btn" data-close="kit-modal" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="muted-note">Tick every component you already own. JugaadLab v2 uses strict word-boundary matching (so owning an LED won't falsely mark an OLED as owned!) and calculates your exact remaining ₹ budget.</p>
+          <div id="kit-summary-bar" class="kit-summary-bar"></div>
+          <div id="kit-grid" class="kit-grid"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="pill-btn" id="btn-kit-clear">Clear All</button>
+          <button type="button" class="btn-primary" data-close="kit-modal">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

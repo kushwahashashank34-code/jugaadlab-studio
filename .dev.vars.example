@@ -1,0 +1,17 @@
+# Copy this file to .dev.vars for local testing with `npx wrangler pages dev .`
+# NEVER commit .dev.vars to GitHub!
+# Add at least ONE key below (Groq or Gemini free tier recommended).
+
+GROQ_API_KEY=""
+GEMINI_API_KEY=""
+OPENROUTER_API_KEY=""
+OPENAI_API_KEY=""
+
+# Optional overrides:
+# GROQ_MODEL="llama-3.3-70b-versatile"
+# GEMINI_MODEL="gemini-2.5-flash"
+# OPENROUTER_MODEL="meta-llama/llama-3.3-70b-instruct:free"
+# OPENAI_MODEL="gpt-4o-mini"
+# ALLOWED_ORIGINS="https://jugaadlab.pages.dev"
+# ACCESS_CODE=""
+# DAILY_LIMIT_PER_IP="60"

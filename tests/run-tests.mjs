@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { isPartOwned, calculateBom, detectBlueprintId, buildCustomBlueprint, runOfflineMentor } from "../js/engine/matcher.js";
+import { analyzeCircuitSafety } from "../js/engine/validator.js";
+import { renderMarkdown } from "../js/engine/markdown.js";
+import { computeDiagramLayout, buildSchematicSvg } from "../js/engine/diagram.js";
+import { evaluateSimState } from "../js/engine/simulator.js";
+import { parseJsonBackup } from "../js/engine/exporter.js";
+import { BLUEPRINTS, BLUEPRINT_LIST } from "../js/data/blueprints.js";
+import { onRequestGet as healthGet } from "../functions/api/health.js";
+import { onRequestPost as chatPost } from "../functions/api/chat.js";
+
+let passed = 0;
+async function test(name, fn) {
+  await fn();
+  console.log(`  PASS: ${name}`);
+  passed++;
+}
+
+console.log("Running JugaadLab Studio v2 automated verification suite...\n");
+
+await test("Part matcher fixes v1 substring bug ('led' must NOT match 'OLED' or 'controlled')", () => {
+  assert.equal(isPartOwned('0.96" OLED Display (I2C)', ["led-resistor"]), false);
+  assert.equal(isPartOwned("Arduino Controlled Motor", ["led-resistor"]), false);
+  assert.equal(isPartOwned("LEDs + 220Ω Resistors", ["led-resistor"]), true);
+  assert.equal(isPartOwned("Status LED Indicator", ["led-resistor"]), true);
+});
+
+await test("BOM calculator computes exact ₹ core, savings, and missing totals", () => {
+  const bom = calculateBom(BLUEPRINTS["plant-watering"], ["arduino-uno", "breadboard"]);
+  assert.equal(bom.ownedSavingsInr, 320 + 140);
+  assert.equal(bom.totalCoreInr, bom.ownedSavingsInr + bom.missingToBuyInr);
+  assert.ok(bom.missingCount > 0);
+});
+
+await test("Intent detection routes Hinglish/English prompts accurately", () => {
+  assert.equal(detectBlueprintId("Smart automatic plant watering system"), "plant-watering");
+  assert.equal(detectBlueprintId("Touchless dustbin servo ultrasonic"), "smart-dustbin");
+  assert.equal(detectBlueprintId("kitchen LPG gas leak fire alarm"), "gas-alarm");
+  assert.equal(detectBlueprintId("ESP32 classroom air quality monitor"), "air-monitor");
+  assert.equal(detectBlueprintId("website api cloudflare key secure"), "web-app");
+});
+
+await test("Custom blueprint builder synthesizes real parts & valid simulator OLED lines", () => {
+  const bp = buildCustomBlueprint("ESP32 with RFID reader and buzzer door lock");
+  assert.equal(bp.mcu, "esp32");
+  assert.equal(bp.logicVoltage, "3.3V");
+  assert.ok(bp.components.some((c) => /RFID/i.test(c.name)));
+  const lines = bp.simulator.formatOled(2500, true);
+  assert.ok(lines.every((l) => typeof l === "string"));
+});
+
+await test("Safety analyzer catches ESP32 5V hazard, duplicate pins, and missing Common GND", () => {
+  const dangerous = {
+    title: "Bad ESP32 Wiring",
+    mcu: "esp32",
+    components: [
+      { name: "ESP32", category: "mcu", currentMa: 160 },
+      { name: "MQ-2 Gas Sensor", category: "core", currentMa: 160 },
+      { name: "5V Water Pump", category: "core", currentMa: 350 },
+    ],
+    diagramModules: [],
+    wiring: [
+      { from: "s1", fromPin: "AO", to: "mcu", toPin: "GPIO4", note: "direct 5V" },
+      { from: "s2", fromPin: "DO", to: "mcu", toPin: "GPIO4", note: "conflict" },
+    ],
+    code: "void loop(){ delay(2000); }",
+  };
+  const report = analyzeCircuitSafety(dangerous);
+  assert.ok(report.score < 50, `Expected low score, got ${report.score}`);
+  assert.ok(report.issues.some((i) => /Pin Conflict/i.test(i.title)));
+  assert.ok(report.issues.some((i) => /3\.3V Logic Over-Voltage/i.test(i.title)));
+  assert.ok(report.issues.some((i) => /Brownout/i.test(i.title)));
+  assert.ok(report.issues.some((i) => /delay\(\)/i.test(i.title)));
+});
+
+await test("All built-in blueprints score >= 85 safety & produce valid SVG schematics", () => {
+  for (const bp of BLUEPRINT_LIST) {
+    const audit = analyzeCircuitSafety(bp);
+    assert.ok(audit.score >= 85, `${bp.id} scored ${audit.score}`);
+    const svg = buildSchematicSvg(bp);
+    assert.ok(svg.includes("<svg") && svg.includes("</svg>"));
+  }
+});
+
+await test("Dynamic SVG layout prevents overlap even with 6 inputs & 6 outputs", () => {
+  const big = {
+    title: "Mega Robot",
+    diagramModules: [
+      ...Array.from({ length: 6 }, (_, i) => ({ id: `in${i}`, label: `Sensor ${i}`, role: "input", pins: ["A0"] })),
+      { id: "mcu", label: "Arduino Mega", role: "mcu", pins: ["D1", "D2"] },
+      ...Array.from({ length: 6 }, (_, i) => ({ id: `out${i}`, label: `Motor ${i}`, role: "output", pins: ["PWM"] })),
+      { id: "pwr", label: "12V Bus", role: "power", pins: ["+12V", "GND"] },
+    ],
+    wiring: [],
+  };
+  const layout = computeDiagramLayout(big);
+  const inputs = layout.inputs.map((m) => layout.rects.get(m.id));
+  const bus = layout.rects.get("pwr");
+  assert.ok(inputs[inputs.length - 1].y + inputs[inputs.length - 1].h < bus.y, "Last input collided with power bus!");
+  assert.ok(bus.y + bus.h <= layout.height, "Power bus clipped below viewBox!");
+});
+
+await test("Markdown renderer escapes XSS payloads and renders fenced code blocks", () => {
+  const out = renderMarkdown('### Title\n<script>alert(1)</script>\n```cpp\nint x = 1;\n```\n- item **bold**');
+  assert.ok(!out.includes("<script>"));
+  assert.ok(out.includes("&lt;script&gt;"));
+  assert.ok(out.includes("md-code-wrap"));
+  assert.ok(out.includes("<strong>bold</strong>"));
+});
+
+await test("Simulator evaluates thresholds & fault overrides accurately", () => {
+  const sim = BLUEPRINTS["plant-watering"].simulator;
+  assert.equal(evaluateSimState(sim, 750, true).active, true);
+  assert.equal(evaluateSimState(sim, 320, true).active, false);
+  assert.equal(evaluateSimState(sim, 320, false).faultOverride, true);
+});
+
+await test("JSON backup parser rejects corrupt files and restores valid backups", () => {
+  assert.throws(() => parseJsonBackup("{}"));
+  const ok = parseJsonBackup(JSON.stringify({ threads: [{ id: "t1", messages: [] }], ownedPartIds: ["esp32"] }));
+  assert.equal(ok.threads.length, 1);
+  assert.deepEqual(ok.ownedPartIds, ["esp32"]);
+});
+
+await test("Offline mentor gives structured Hinglish reply including API guide when asked", () => {
+  const res = runOfflineMentor({ messages: [] }, "website me API key kaise connect karein?", ["arduino-uno"], "hinglish");
+  assert.ok(res.reply.includes("Cloudflare Pages"));
+  assert.equal(res.modeLabel, "Built-in Engineer");
+});
+
+await test("/api/health reports truthful unconfigured vs configured state without leaking keys", async () => {
+  const req = new Request("https://jugaadlab.pages.dev/api/health");
+  const r1 = await (await healthGet({ request: req, env: {} })).json();
+  assert.equal(r1.configured, false);
+
+  const secret = "gsk_super_secret_do_not_leak_123456";
+  const r2raw = await (await healthGet({ request: req, env: { GROQ_API_KEY: secret } })).text();
+  const r2 = JSON.parse(r2raw);
+  assert.equal(r2.configured, true);
+  assert.equal(r2.primaryProvider, "groq");
+  assert.ok(!r2raw.includes(secret), "SECRET LEAKED!");
+});
+
+await test("/api/chat enforces missing-key 503, origin 403, and access code 401 cleanly", async () => {
+  const makeReq = (body, headers = {}) =>
+    new Request("https://jugaadlab.pages.dev/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+
+  const noKey = await chatPost({ request: makeReq({ userMessage: "hi" }), env: {} });
+  assert.equal(noKey.status, 503);
+
+  const badOrigin = await chatPost({
+    request: makeReq({ userMessage: "hi" }, { Origin: "https://evil.example" }),
+    env: { ALLOWED_ORIGINS: "https://jugaadlab.pages.dev", GROQ_API_KEY: "gsk_test_123456" },
+  });
+  assert.equal(badOrigin.status, 403);
+
+  const badPin = await chatPost({
+    request: makeReq({ userMessage: "hi" }),
+    env: { ACCESS_CODE: "9999", GROQ_API_KEY: "gsk_test_123456" },
+  });
+  assert.equal(badPin.status, 401);
+});
+
+console.log(`\nALL ${passed} TESTS PASSED!`);
