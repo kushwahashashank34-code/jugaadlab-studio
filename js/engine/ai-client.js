@@ -127,18 +127,35 @@ function hydrateAiBlueprint(candidate, fallbackBase) {
   };
 }
 
-export async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, ownedPartIds }) {
+export async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, attachments = [], ownedPartIds }) {
   const useProxy = settings.mode === "auto" && cloudHealth?.configured;
   const useByok = settings.mode === "byok" && Boolean(settings.byokKey?.trim());
 
+  const effectiveMessage = (userMessage || "").trim() || (attachments.length > 0
+    ? (settings.language === "hinglish" ? "Is photo/file ko dekho aur simple me samjhao." : "Analyze this photo/file simply.")
+    : "");
+
   if (!useProxy && !useByok) {
-    return runOfflineMentor(thread, userMessage, ownedPartIds, settings.language);
+    const offline = runOfflineMentor(thread, effectiveMessage, ownedPartIds, settings.language);
+    if (attachments.length > 0) {
+      const note = settings.language === "hinglish"
+        ? `> 📎 File attached (${attachments.map((a) => a.name).join(", ")}), lekin abhi offline mode hai — photo/PDF padhne ke liye AI Ready hona chahiye.\n\n`
+        : `> 📎 Attached (${attachments.map((a) => a.name).join(", ")}), but offline mode cannot read photos/PDFs.\n\n`;
+      offline.reply = note + offline.reply;
+    }
+    return offline;
   }
 
-  const systemPrompt = buildSystemPrompt(settings, ownedPartIds, userMessage, thread.blueprint);
+  const systemPrompt = buildSystemPrompt(settings, ownedPartIds, effectiveMessage, thread.blueprint);
   const history = (thread.messages || []).slice(-6).map((m) => ({ role: m.role, content: m.content }));
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 28000);
+  const timer = setTimeout(() => controller.abort(), 30000);
+
+  const apiAttachments = attachments.map((a) => (
+    a.kind === "text"
+      ? { name: a.name, kind: "text", mimeType: "text/plain", text: a.text }
+      : { name: a.name, kind: a.kind, mimeType: a.mimeType, data: a.data }
+  ));
 
   try {
     let text = "";
@@ -151,7 +168,7 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
         method: "POST",
         headers,
         signal: controller.signal,
-        body: JSON.stringify({ systemPrompt, history, userMessage }),
+        body: JSON.stringify({ systemPrompt, history, userMessage: effectiveMessage, attachments: apiAttachments }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -162,6 +179,13 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
       label = "";
     } else if (settings.byokProvider === "gemini") {
       const model = (settings.byokModel || "gemini-3.5-flash-lite").trim();
+      const userParts = [];
+      let combined = effectiveMessage;
+      for (const att of apiAttachments) {
+        if (att.kind === "text") combined += `\n\n--- ${att.name} ---\n${att.text}`;
+        else userParts.push({ inlineData: { mimeType: att.mimeType, data: att.data } });
+      }
+      userParts.unshift({ text: combined });
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         {
@@ -172,7 +196,7 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents: [
               ...history.map((h) => ({ role: h.role === "assistant" ? "model" : "user", parts: [{ text: h.content }] })),
-              { role: "user", parts: [{ text: userMessage }] },
+              { role: "user", parts: userParts },
             ],
           }),
         }
@@ -186,13 +210,20 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
         ? "https://api.groq.com/openai/v1/chat/completions"
         : "https://openrouter.ai/api/v1/chat/completions";
       const model = (settings.byokModel || (settings.byokProvider === "groq" ? "llama-3.3-70b-versatile" : "meta-llama/llama-3.3-70b-instruct:free")).trim();
+      const textParts = [effectiveMessage];
+      const imgParts = [];
+      for (const att of apiAttachments) {
+        if (att.kind === "text") textParts.push(`\n--- ${att.name} ---\n${att.text}`);
+        else if (att.kind === "image") imgParts.push({ type: "image_url", image_url: { url: `data:${att.mimeType};base64,${att.data}` } });
+      }
+      const uContent = imgParts.length ? [{ type: "text", text: textParts.join("\n") }, ...imgParts] : textParts.join("\n");
       const res = await fetch(endpoint, {
         method: "POST",
         signal: controller.signal,
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${settings.byokKey.trim()}` },
         body: JSON.stringify({
           model,
-          messages: [{ role: "system", content: systemPrompt }, ...history, { role: "user", content: userMessage }],
+          messages: [{ role: "system", content: systemPrompt }, ...history, { role: "user", content: uContent }],
           temperature: 0.4,
         }),
       });
@@ -221,19 +252,19 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
     cleanReply = cleanReply.replace(/```json[\s\S]*$/i, "").trim();
 
     // If user didn't ask for code, keep chat clean even if model added a huge block accidentally
-    if (!detectsCodeRequest(userMessage)) {
+    if (!detectsCodeRequest(effectiveMessage)) {
       cleanReply = cleanReply.replace(/```(?!json)[a-zA-Z0-9_+-]*\n[\s\S]{180,}?```/g, "").trim();
     }
 
-    const shouldUpdateBlueprint = detectsProjectChange(userMessage, thread.blueprint);
+    const shouldUpdateBlueprint = detectsProjectChange(effectiveMessage, thread.blueprint);
     let nextBlueprint = thread.blueprint;
     if (parsedBlueprint) {
       nextBlueprint = parsedBlueprint;
     } else if (shouldUpdateBlueprint && !thread.blueprint) {
-      const detected = detectBlueprintId(userMessage);
+      const detected = detectBlueprintId(effectiveMessage);
       nextBlueprint = detected !== "custom"
-        ? runOfflineMentor(thread, userMessage, ownedPartIds, settings.language).blueprint
-        : buildCustomBlueprint(userMessage);
+        ? runOfflineMentor(thread, effectiveMessage, ownedPartIds, settings.language).blueprint
+        : buildCustomBlueprint(effectiveMessage);
     }
 
     return {

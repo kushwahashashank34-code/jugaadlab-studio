@@ -355,14 +355,58 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 }
 .chip-btn:hover { border-color: var(--accent); color: var(--accent); }
 .composer-box {
-  display: flex; align-items: flex-end; gap: 8px;
+  display: flex; align-items: flex-end; gap: 6px;
   background: var(--surface); border: 1.5px solid var(--border-strong);
-  border-radius: 14px; padding: 7px 8px 7px 12px; box-shadow: var(--shadow-sm);
+  border-radius: 16px; padding: 6px 7px 6px 6px; box-shadow: var(--shadow-sm);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.composer-box:focus-within { border-color: var(--accent); }
+.composer-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.composer-box.drag-over { border-color: var(--accent); background: var(--accent-soft); }
+.attach-btn { width: 34px; height: 34px; border-radius: 10px; }
+.attach-btn:hover { background: var(--surface-2); color: var(--accent); }
+.attach-strip {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;
+}
+.attach-chip {
+  position: relative; display: inline-flex; align-items: center; gap: 7px;
+  max-width: 210px; padding: 5px 8px 5px 5px;
+  background: var(--surface); border: 1px solid var(--border-strong);
+  border-radius: 11px; box-shadow: var(--shadow-sm); font-size: 11.5px; color: var(--text);
+}
+.attach-thumb {
+  width: 34px; height: 34px; border-radius: 7px; object-fit: cover; flex-shrink: 0;
+  border: 1px solid var(--border);
+}
+.attach-file-icon {
+  width: 34px; height: 34px; border-radius: 7px; flex-shrink: 0;
+  background: var(--accent-soft); color: var(--accent);
+  display: grid; place-items: center; font-size: 9.5px; font-weight: 800; letter-spacing: 0.03em;
+}
+.attach-file-icon.pdf { background: var(--rose-soft); color: var(--rose); }
+.attach-name {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600;
+}
+.attach-remove {
+  width: 18px; height: 18px; border-radius: 50%; border: 0; flex-shrink: 0;
+  background: var(--surface-2); color: var(--text-muted); font-size: 11px;
+  display: grid; place-items: center; cursor: pointer; padding: 0;
+}
+.attach-remove:hover { background: var(--rose-soft); color: var(--rose); }
+.msg-attachments {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px;
+}
+.msg-att-img {
+  max-width: 210px; max-height: 160px; border-radius: 10px;
+  object-fit: cover; border: 1px solid rgba(255,255,255,0.28); display: block;
+}
+.msg-att-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 9px; border-radius: 8px; font-size: 11.5px; font-weight: 600;
+  background: rgba(255,255,255,0.18); color: #fff;
+}
 .composer-textarea {
   flex: 1; border: 0; background: transparent; outline: none; resize: none;
-  font-size: 13.5px; line-height: 1.45; max-height: 120px; padding: 5px 0;
+  font-size: 13.5px; line-height: 1.45; max-height: 120px; padding: 6px 2px;
 }
 .send-btn {
   width: 36px; height: 36px; border-radius: 10px; border: 0;
@@ -679,8 +723,13 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
             <div class="composer-dock">
               <div class="composer-inner">
                 <div class="quick-chips" id="quick-chips"></div>
-                <div class="composer-box">
-                  <textarea id="composer-input" class="composer-textarea" rows="1" placeholder="Apna project idea likho… (e.g. Smart Dustbin, Gas Alarm, Solar Tracker)"></textarea>
+                <div class="attach-strip hidden" id="attach-strip" aria-label="Attached files"></div>
+                <div class="composer-box" id="composer-box">
+                  <input type="file" id="file-attach-input" hidden multiple accept="image/*,application/pdf,.txt,.ino,.cpp,.h,.c,.py,.js,.ts,.json,.csv,.md,.html,.css" />
+                  <button type="button" class="icon-btn ghost attach-btn" id="btn-attach" title="Attach photo, PDF or file" aria-label="Attach photo, PDF or file">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                  </button>
+                  <textarea id="composer-input" class="composer-textarea" rows="1" placeholder="Apna project idea, photo ya PDF bhejo…"></textarea>
                   <button type="button" class="icon-btn ghost hidden" id="btn-voice" title="Voice input (Hinglish / English)" aria-label="Voice input">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>
                   </button>
@@ -3019,18 +3068,35 @@ function hydrateAiBlueprint(candidate, fallbackBase) {
     simulator,
   };
 }
-async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, ownedPartIds }) {
+async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, attachments = [], ownedPartIds }) {
   const useProxy = settings.mode === "auto" && cloudHealth?.configured;
   const useByok = settings.mode === "byok" && Boolean(settings.byokKey?.trim());
 
+  const effectiveMessage = (userMessage || "").trim() || (attachments.length > 0
+    ? (settings.language === "hinglish" ? "Is photo/file ko dekho aur simple me samjhao." : "Analyze this photo/file simply.")
+    : "");
+
   if (!useProxy && !useByok) {
-    return runOfflineMentor(thread, userMessage, ownedPartIds, settings.language);
+    const offline = runOfflineMentor(thread, effectiveMessage, ownedPartIds, settings.language);
+    if (attachments.length > 0) {
+      const note = settings.language === "hinglish"
+        ? `> 📎 File attached (${attachments.map((a) => a.name).join(", ")}), lekin abhi offline mode hai — photo/PDF padhne ke liye AI Ready hona chahiye.\n\n`
+        : `> 📎 Attached (${attachments.map((a) => a.name).join(", ")}), but offline mode cannot read photos/PDFs.\n\n`;
+      offline.reply = note + offline.reply;
+    }
+    return offline;
   }
 
-  const systemPrompt = buildSystemPrompt(settings, ownedPartIds, userMessage, thread.blueprint);
+  const systemPrompt = buildSystemPrompt(settings, ownedPartIds, effectiveMessage, thread.blueprint);
   const history = (thread.messages || []).slice(-6).map((m) => ({ role: m.role, content: m.content }));
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 28000);
+  const timer = setTimeout(() => controller.abort(), 30000);
+
+  const apiAttachments = attachments.map((a) => (
+    a.kind === "text"
+      ? { name: a.name, kind: "text", mimeType: "text/plain", text: a.text }
+      : { name: a.name, kind: a.kind, mimeType: a.mimeType, data: a.data }
+  ));
 
   try {
     let text = "";
@@ -3043,7 +3109,7 @@ async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, o
         method: "POST",
         headers,
         signal: controller.signal,
-        body: JSON.stringify({ systemPrompt, history, userMessage }),
+        body: JSON.stringify({ systemPrompt, history, userMessage: effectiveMessage, attachments: apiAttachments }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -3054,6 +3120,13 @@ async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, o
       label = "";
     } else if (settings.byokProvider === "gemini") {
       const model = (settings.byokModel || "gemini-3.5-flash-lite").trim();
+      const userParts = [];
+      let combined = effectiveMessage;
+      for (const att of apiAttachments) {
+        if (att.kind === "text") combined += `\n\n--- ${att.name} ---\n${att.text}`;
+        else userParts.push({ inlineData: { mimeType: att.mimeType, data: att.data } });
+      }
+      userParts.unshift({ text: combined });
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         {
@@ -3064,7 +3137,7 @@ async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, o
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents: [
               ...history.map((h) => ({ role: h.role === "assistant" ? "model" : "user", parts: [{ text: h.content }] })),
-              { role: "user", parts: [{ text: userMessage }] },
+              { role: "user", parts: userParts },
             ],
           }),
         }
@@ -3078,13 +3151,20 @@ async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, o
         ? "https://api.groq.com/openai/v1/chat/completions"
         : "https://openrouter.ai/api/v1/chat/completions";
       const model = (settings.byokModel || (settings.byokProvider === "groq" ? "llama-3.3-70b-versatile" : "meta-llama/llama-3.3-70b-instruct:free")).trim();
+      const textParts = [effectiveMessage];
+      const imgParts = [];
+      for (const att of apiAttachments) {
+        if (att.kind === "text") textParts.push(`\n--- ${att.name} ---\n${att.text}`);
+        else if (att.kind === "image") imgParts.push({ type: "image_url", image_url: { url: `data:${att.mimeType};base64,${att.data}` } });
+      }
+      const uContent = imgParts.length ? [{ type: "text", text: textParts.join("\n") }, ...imgParts] : textParts.join("\n");
       const res = await fetch(endpoint, {
         method: "POST",
         signal: controller.signal,
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${settings.byokKey.trim()}` },
         body: JSON.stringify({
           model,
-          messages: [{ role: "system", content: systemPrompt }, ...history, { role: "user", content: userMessage }],
+          messages: [{ role: "system", content: systemPrompt }, ...history, { role: "user", content: uContent }],
           temperature: 0.4,
         }),
       });
@@ -3113,19 +3193,19 @@ async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, o
     cleanReply = cleanReply.replace(/```json[\s\S]*$/i, "").trim();
 
     // If user didn't ask for code, keep chat clean even if model added a huge block accidentally
-    if (!detectsCodeRequest(userMessage)) {
+    if (!detectsCodeRequest(effectiveMessage)) {
       cleanReply = cleanReply.replace(/```(?!json)[a-zA-Z0-9_+-]*\n[\s\S]{180,}?```/g, "").trim();
     }
 
-    const shouldUpdateBlueprint = detectsProjectChange(userMessage, thread.blueprint);
+    const shouldUpdateBlueprint = detectsProjectChange(effectiveMessage, thread.blueprint);
     let nextBlueprint = thread.blueprint;
     if (parsedBlueprint) {
       nextBlueprint = parsedBlueprint;
     } else if (shouldUpdateBlueprint && !thread.blueprint) {
-      const detected = detectBlueprintId(userMessage);
+      const detected = detectBlueprintId(effectiveMessage);
       nextBlueprint = detected !== "custom"
-        ? runOfflineMentor(thread, userMessage, ownedPartIds, settings.language).blueprint
-        : buildCustomBlueprint(userMessage);
+        ? runOfflineMentor(thread, effectiveMessage, ownedPartIds, settings.language).blueprint
+        : buildCustomBlueprint(effectiveMessage);
     }
 
     return {
@@ -3221,6 +3301,7 @@ const state = {
   highlightModId: null,
   searchQuery: "",
   busy: false,
+  pendingAttachments: [],
   sim: { value: 650, secondaryOk: true, samples: [], logs: [] },
   toastTimer: null,
 };
@@ -3234,10 +3315,114 @@ function getActiveThread() {
 }
 
 function persist() {
-  safeSet(localStorage, KEYS.threads, JSON.stringify(state.threads));
+  // Strip raw base64 attachment payloads before saving to localStorage (keeps storage tiny & fast)
+  const slimThreads = state.threads.map((t) => ({
+    ...t,
+    messages: (t.messages || []).map((m) =>
+      m.attachments
+        ? { ...m, attachments: m.attachments.map(({ name, kind, size }) => ({ name, kind, size })) }
+        : m
+    ),
+  }));
+  safeSet(localStorage, KEYS.threads, JSON.stringify(slimThreads));
   safeSet(localStorage, KEYS.parts, JSON.stringify(state.ownedPartIds));
   safeSet(localStorage, KEYS.prefs, JSON.stringify(state.prefs));
   safeSet(sessionStorage, KEYS.sessionByok, state.byokKey);
+}
+
+function updateSendButton() {
+  const hasText = Boolean($("composer-input").value.trim());
+  const hasAtt = state.pendingAttachments.length > 0;
+  $("btn-send").disabled = !(hasText || hasAtt) || state.busy;
+}
+
+function renderAttachments() {
+  const strip = $("attach-strip");
+  if (!strip) return;
+  if (state.pendingAttachments.length === 0) {
+    strip.classList.add("hidden");
+    strip.innerHTML = "";
+    return;
+  }
+  strip.classList.remove("hidden");
+  strip.innerHTML = state.pendingAttachments
+    .map((a, i) => {
+      const thumb = a.kind === "image" && a.previewUrl
+        ? `<img src="${escapeHtml(a.previewUrl)}" class="attach-thumb" alt="${escapeHtml(a.name)}" />`
+        : `<span class="attach-file-icon ${a.kind === "pdf" ? "pdf" : ""}">${a.kind === "pdf" ? "PDF" : escapeHtml((a.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase())}</span>`;
+      return `<div class="attach-chip">${thumb}<span class="attach-name">${escapeHtml(a.name)}</span><button type="button" class="attach-remove" data-rm-att="${i}" aria-label="Remove">✕</button></div>`;
+    })
+    .join("");
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result || ""));
+    fr.onerror = () => reject(new Error("Could not read file."));
+    fr.readAsDataURL(file);
+  });
+}
+
+async function compressImageToJpegBase64(file) {
+  const dataUrl = await readFileAsDataUrl(file);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1280;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const scale = maxDim / Math.max(width, height);
+        width = Math.round(width * scale);
+        height = Math.round(height * scale);
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, width, height);
+      const outUrl = canvas.toDataURL("image/jpeg", 0.82);
+      resolve({ mimeType: "image/jpeg", data: outUrl.split(",")[1] || "", previewUrl: outUrl });
+    };
+    img.onerror = () => {
+      const b64 = dataUrl.split(",")[1] || "";
+      resolve({ mimeType: file.type || "image/jpeg", data: b64, previewUrl: dataUrl });
+    };
+    img.src = dataUrl;
+  });
+}
+
+async function addFiles(fileList) {
+  const files = Array.from(fileList || []);
+  for (const file of files) {
+    if (state.pendingAttachments.length >= 4) {
+      showToast("Max 4 files per message.");
+      break;
+    }
+    const type = (file.type || "").toLowerCase();
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    try {
+      if (type.startsWith("image/") || /^(jpg|jpeg|png|webp|gif)$/.test(ext)) {
+        if (file.size > 12 * 1024 * 1024) { showToast(`${file.name} bahut bada hai (max 12MB).`); continue; }
+        const img = await compressImageToJpegBase64(file);
+        state.pendingAttachments.push({ name: file.name, kind: "image", mimeType: img.mimeType, data: img.data, previewUrl: img.previewUrl, size: file.size });
+      } else if (type === "application/pdf" || ext === "pdf") {
+        if (file.size > 3.5 * 1024 * 1024) { showToast("PDF max 3.5 MB tak support hai."); continue; }
+        const dataUrl = await readFileAsDataUrl(file);
+        state.pendingAttachments.push({ name: file.name, kind: "pdf", mimeType: "application/pdf", data: dataUrl.split(",")[1] || "", size: file.size });
+      } else if (type.startsWith("text/") || /^(txt|ino|cpp|h|c|py|js|ts|json|csv|md|html|css)$/.test(ext)) {
+        if (file.size > 1 * 1024 * 1024) { showToast(`${file.name} max 1 MB.`); continue; }
+        const text = await file.text();
+        state.pendingAttachments.push({ name: file.name, kind: "text", mimeType: "text/plain", text: text.slice(0, 12000), size: file.size });
+      } else {
+        showToast("Sirf Photo, PDF ya text/code file attach karo.");
+      }
+    } catch {
+      showToast(`Could not attach ${file.name}`);
+    }
+  }
+  renderAttachments();
+  updateSendButton();
 }
 
 function showToast(msg) {
@@ -3317,13 +3502,7 @@ function renderChat() {
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>
       </div>
       <h1>${isH ? "Aaj kaunsa project banana hai?" : "What are we engineering today?"}</h1>
-      <p>${isH ? "Seedha apna project idea likho. Main pehle short & simple samjhaunga — phir jab bolo tab Wiring Diagram, Parts, Live Sim aur Code dunga." : "Share any project idea. I'll start short & simple — then open Wiring Diagram, Parts, Live Sim & Code whenever you ask."}</p>
-      <div class="hero-stats">
-        <span class="hero-stat">💡 Short &amp; Clear Help</span>
-        <span class="hero-stat">📐 Auto Wiring Diagram</span>
-        <span class="hero-stat">📈 Live Simulator</span>
-        <span class="hero-stat">🛡️ Safety Check</span>
-      </div>
+      <p>${isH ? "Idea likho, photo ya PDF bhejo — main simple aur short me samjhaunga." : "Type an idea, attach a photo or PDF — I'll explain it simply and clearly."}</p>
       <div class="starter-grid">
         ${STARTER_IDEAS.map(
           (s) => `<button type="button" class="starter-card" data-starter="${escapeHtml(s.prompt)}">
@@ -3338,7 +3517,16 @@ function renderChat() {
     container.innerHTML = thread.messages
       .map((m, idx) => {
         if (m.role === "user") {
-          return `<div class="msg-row user"><div class="msg-col"><div class="msg-bubble">${escapeHtml(m.content)}</div></div></div>`;
+          const attHtml = (m.attachments || []).length
+            ? `<div class="msg-attachments">${m.attachments
+                .map((a) =>
+                  a.kind === "image" && a.previewUrl
+                    ? `<img src="${escapeHtml(a.previewUrl)}" class="msg-att-img" alt="${escapeHtml(a.name)}" />`
+                    : `<span class="msg-att-pill">${a.kind === "pdf" ? "📄" : a.kind === "image" ? "🖼️" : "📎"} ${escapeHtml(a.name)}</span>`
+                )
+                .join("")}</div>`
+            : "";
+          return `<div class="msg-row user"><div class="msg-col"><div class="msg-bubble">${attHtml}${m.content ? escapeHtml(m.content) : ""}</div></div></div>`;
         }
         const isLast = idx === thread.messages.length - 1;
         const actions =
@@ -3733,15 +3921,25 @@ function renderAll() {
 async function handleSend(overrideText = null) {
   const input = $("composer-input");
   const text = (overrideText ?? input.value).trim();
-  if (!text || state.busy) return;
+  const attachments = overrideText === null ? [...state.pendingAttachments] : [];
+  if ((!text && attachments.length === 0) || state.busy) return;
 
   const thread = getActiveThread();
-  thread.messages.push({ id: `m_${Date.now()}_u`, role: "user", content: text, timestamp: Date.now() });
-  if (thread.title === "New Project Idea") thread.title = text.slice(0, 42);
+  const displayTitle = text || (attachments[0]?.name ? `📎 ${attachments[0].name}` : "New Project Idea");
+  thread.messages.push({
+    id: `m_${Date.now()}_u`,
+    role: "user",
+    content: text,
+    attachments: attachments.length ? attachments.map(({ name, kind, size, previewUrl }) => ({ name, kind, size, previewUrl })) : undefined,
+    timestamp: Date.now(),
+  });
+  if (thread.title === "New Project Idea") thread.title = displayTitle.slice(0, 42);
   thread.updatedAt = Date.now();
   if (overrideText === null) {
     input.value = "";
     input.style.height = "auto";
+    state.pendingAttachments = [];
+    renderAttachments();
     $("btn-send").disabled = true;
   }
   state.busy = true;
@@ -3753,6 +3951,7 @@ async function handleSend(overrideText = null) {
     cloudHealth: state.cloudHealth,
     thread,
     userMessage: text,
+    attachments,
     ownedPartIds: state.ownedPartIds,
   });
 
@@ -3805,13 +4004,40 @@ function bindEvents() {
   input.addEventListener("input", () => {
     input.style.height = "auto";
     input.style.height = `${Math.min(120, input.scrollHeight)}px`;
-    $("btn-send").disabled = !input.value.trim() || state.busy;
+    updateSendButton();
   });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSend();
     }
+  });
+  input.addEventListener("paste", (e) => {
+    const imgs = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith("image/") || f.type === "application/pdf");
+    if (imgs.length > 0) {
+      e.preventDefault();
+      addFiles(imgs);
+    }
+  });
+  $("btn-attach").addEventListener("click", () => $("file-attach-input").click());
+  $("file-attach-input").addEventListener("change", (e) => {
+    if (e.target.files?.length) addFiles(e.target.files);
+    e.target.value = "";
+  });
+  $("attach-strip").addEventListener("click", (e) => {
+    const rm = e.target.closest("[data-rm-att]");
+    if (!rm) return;
+    state.pendingAttachments.splice(Number(rm.dataset.rmAtt), 1);
+    renderAttachments();
+    updateSendButton();
+  });
+  const cbox = $("composer-box");
+  cbox.addEventListener("dragover", (e) => { e.preventDefault(); cbox.classList.add("drag-over"); });
+  cbox.addEventListener("dragleave", () => cbox.classList.remove("drag-over"));
+  cbox.addEventListener("drop", (e) => {
+    e.preventDefault();
+    cbox.classList.remove("drag-over");
+    if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
   });
   $("btn-send").addEventListener("click", () => handleSend());
 

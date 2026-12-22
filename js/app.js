@@ -78,6 +78,7 @@ const state = {
   highlightModId: null,
   searchQuery: "",
   busy: false,
+  pendingAttachments: [],
   sim: { value: 650, secondaryOk: true, samples: [], logs: [] },
   toastTimer: null,
 };
@@ -91,10 +92,114 @@ function getActiveThread() {
 }
 
 function persist() {
-  safeSet(localStorage, KEYS.threads, JSON.stringify(state.threads));
+  // Strip raw base64 attachment payloads before saving to localStorage (keeps storage tiny & fast)
+  const slimThreads = state.threads.map((t) => ({
+    ...t,
+    messages: (t.messages || []).map((m) =>
+      m.attachments
+        ? { ...m, attachments: m.attachments.map(({ name, kind, size }) => ({ name, kind, size })) }
+        : m
+    ),
+  }));
+  safeSet(localStorage, KEYS.threads, JSON.stringify(slimThreads));
   safeSet(localStorage, KEYS.parts, JSON.stringify(state.ownedPartIds));
   safeSet(localStorage, KEYS.prefs, JSON.stringify(state.prefs));
   safeSet(sessionStorage, KEYS.sessionByok, state.byokKey);
+}
+
+function updateSendButton() {
+  const hasText = Boolean($("composer-input").value.trim());
+  const hasAtt = state.pendingAttachments.length > 0;
+  $("btn-send").disabled = !(hasText || hasAtt) || state.busy;
+}
+
+function renderAttachments() {
+  const strip = $("attach-strip");
+  if (!strip) return;
+  if (state.pendingAttachments.length === 0) {
+    strip.classList.add("hidden");
+    strip.innerHTML = "";
+    return;
+  }
+  strip.classList.remove("hidden");
+  strip.innerHTML = state.pendingAttachments
+    .map((a, i) => {
+      const thumb = a.kind === "image" && a.previewUrl
+        ? `<img src="${escapeHtml(a.previewUrl)}" class="attach-thumb" alt="${escapeHtml(a.name)}" />`
+        : `<span class="attach-file-icon ${a.kind === "pdf" ? "pdf" : ""}">${a.kind === "pdf" ? "PDF" : escapeHtml((a.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase())}</span>`;
+      return `<div class="attach-chip">${thumb}<span class="attach-name">${escapeHtml(a.name)}</span><button type="button" class="attach-remove" data-rm-att="${i}" aria-label="Remove">✕</button></div>`;
+    })
+    .join("");
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result || ""));
+    fr.onerror = () => reject(new Error("Could not read file."));
+    fr.readAsDataURL(file);
+  });
+}
+
+async function compressImageToJpegBase64(file) {
+  const dataUrl = await readFileAsDataUrl(file);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1280;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const scale = maxDim / Math.max(width, height);
+        width = Math.round(width * scale);
+        height = Math.round(height * scale);
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, width, height);
+      const outUrl = canvas.toDataURL("image/jpeg", 0.82);
+      resolve({ mimeType: "image/jpeg", data: outUrl.split(",")[1] || "", previewUrl: outUrl });
+    };
+    img.onerror = () => {
+      const b64 = dataUrl.split(",")[1] || "";
+      resolve({ mimeType: file.type || "image/jpeg", data: b64, previewUrl: dataUrl });
+    };
+    img.src = dataUrl;
+  });
+}
+
+async function addFiles(fileList) {
+  const files = Array.from(fileList || []);
+  for (const file of files) {
+    if (state.pendingAttachments.length >= 4) {
+      showToast("Max 4 files per message.");
+      break;
+    }
+    const type = (file.type || "").toLowerCase();
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    try {
+      if (type.startsWith("image/") || /^(jpg|jpeg|png|webp|gif)$/.test(ext)) {
+        if (file.size > 12 * 1024 * 1024) { showToast(`${file.name} bahut bada hai (max 12MB).`); continue; }
+        const img = await compressImageToJpegBase64(file);
+        state.pendingAttachments.push({ name: file.name, kind: "image", mimeType: img.mimeType, data: img.data, previewUrl: img.previewUrl, size: file.size });
+      } else if (type === "application/pdf" || ext === "pdf") {
+        if (file.size > 3.5 * 1024 * 1024) { showToast("PDF max 3.5 MB tak support hai."); continue; }
+        const dataUrl = await readFileAsDataUrl(file);
+        state.pendingAttachments.push({ name: file.name, kind: "pdf", mimeType: "application/pdf", data: dataUrl.split(",")[1] || "", size: file.size });
+      } else if (type.startsWith("text/") || /^(txt|ino|cpp|h|c|py|js|ts|json|csv|md|html|css)$/.test(ext)) {
+        if (file.size > 1 * 1024 * 1024) { showToast(`${file.name} max 1 MB.`); continue; }
+        const text = await file.text();
+        state.pendingAttachments.push({ name: file.name, kind: "text", mimeType: "text/plain", text: text.slice(0, 12000), size: file.size });
+      } else {
+        showToast("Sirf Photo, PDF ya text/code file attach karo.");
+      }
+    } catch {
+      showToast(`Could not attach ${file.name}`);
+    }
+  }
+  renderAttachments();
+  updateSendButton();
 }
 
 function showToast(msg) {
@@ -174,13 +279,7 @@ function renderChat() {
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>
       </div>
       <h1>${isH ? "Aaj kaunsa project banana hai?" : "What are we engineering today?"}</h1>
-      <p>${isH ? "Seedha apna project idea likho. Main pehle short & simple samjhaunga — phir jab bolo tab Wiring Diagram, Parts, Live Sim aur Code dunga." : "Share any project idea. I'll start short & simple — then open Wiring Diagram, Parts, Live Sim & Code whenever you ask."}</p>
-      <div class="hero-stats">
-        <span class="hero-stat">💡 Short &amp; Clear Help</span>
-        <span class="hero-stat">📐 Auto Wiring Diagram</span>
-        <span class="hero-stat">📈 Live Simulator</span>
-        <span class="hero-stat">🛡️ Safety Check</span>
-      </div>
+      <p>${isH ? "Idea likho, photo ya PDF bhejo — main simple aur short me samjhaunga." : "Type an idea, attach a photo or PDF — I'll explain it simply and clearly."}</p>
       <div class="starter-grid">
         ${STARTER_IDEAS.map(
           (s) => `<button type="button" class="starter-card" data-starter="${escapeHtml(s.prompt)}">
@@ -195,7 +294,16 @@ function renderChat() {
     container.innerHTML = thread.messages
       .map((m, idx) => {
         if (m.role === "user") {
-          return `<div class="msg-row user"><div class="msg-col"><div class="msg-bubble">${escapeHtml(m.content)}</div></div></div>`;
+          const attHtml = (m.attachments || []).length
+            ? `<div class="msg-attachments">${m.attachments
+                .map((a) =>
+                  a.kind === "image" && a.previewUrl
+                    ? `<img src="${escapeHtml(a.previewUrl)}" class="msg-att-img" alt="${escapeHtml(a.name)}" />`
+                    : `<span class="msg-att-pill">${a.kind === "pdf" ? "📄" : a.kind === "image" ? "🖼️" : "📎"} ${escapeHtml(a.name)}</span>`
+                )
+                .join("")}</div>`
+            : "";
+          return `<div class="msg-row user"><div class="msg-col"><div class="msg-bubble">${attHtml}${m.content ? escapeHtml(m.content) : ""}</div></div></div>`;
         }
         const isLast = idx === thread.messages.length - 1;
         const actions =
@@ -590,15 +698,25 @@ function renderAll() {
 async function handleSend(overrideText = null) {
   const input = $("composer-input");
   const text = (overrideText ?? input.value).trim();
-  if (!text || state.busy) return;
+  const attachments = overrideText === null ? [...state.pendingAttachments] : [];
+  if ((!text && attachments.length === 0) || state.busy) return;
 
   const thread = getActiveThread();
-  thread.messages.push({ id: `m_${Date.now()}_u`, role: "user", content: text, timestamp: Date.now() });
-  if (thread.title === "New Project Idea") thread.title = text.slice(0, 42);
+  const displayTitle = text || (attachments[0]?.name ? `📎 ${attachments[0].name}` : "New Project Idea");
+  thread.messages.push({
+    id: `m_${Date.now()}_u`,
+    role: "user",
+    content: text,
+    attachments: attachments.length ? attachments.map(({ name, kind, size, previewUrl }) => ({ name, kind, size, previewUrl })) : undefined,
+    timestamp: Date.now(),
+  });
+  if (thread.title === "New Project Idea") thread.title = displayTitle.slice(0, 42);
   thread.updatedAt = Date.now();
   if (overrideText === null) {
     input.value = "";
     input.style.height = "auto";
+    state.pendingAttachments = [];
+    renderAttachments();
     $("btn-send").disabled = true;
   }
   state.busy = true;
@@ -610,6 +728,7 @@ async function handleSend(overrideText = null) {
     cloudHealth: state.cloudHealth,
     thread,
     userMessage: text,
+    attachments,
     ownedPartIds: state.ownedPartIds,
   });
 
@@ -662,13 +781,40 @@ function bindEvents() {
   input.addEventListener("input", () => {
     input.style.height = "auto";
     input.style.height = `${Math.min(120, input.scrollHeight)}px`;
-    $("btn-send").disabled = !input.value.trim() || state.busy;
+    updateSendButton();
   });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSend();
     }
+  });
+  input.addEventListener("paste", (e) => {
+    const imgs = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith("image/") || f.type === "application/pdf");
+    if (imgs.length > 0) {
+      e.preventDefault();
+      addFiles(imgs);
+    }
+  });
+  $("btn-attach").addEventListener("click", () => $("file-attach-input").click());
+  $("file-attach-input").addEventListener("change", (e) => {
+    if (e.target.files?.length) addFiles(e.target.files);
+    e.target.value = "";
+  });
+  $("attach-strip").addEventListener("click", (e) => {
+    const rm = e.target.closest("[data-rm-att]");
+    if (!rm) return;
+    state.pendingAttachments.splice(Number(rm.dataset.rmAtt), 1);
+    renderAttachments();
+    updateSendButton();
+  });
+  const cbox = $("composer-box");
+  cbox.addEventListener("dragover", (e) => { e.preventDefault(); cbox.classList.add("drag-over"); });
+  cbox.addEventListener("dragleave", () => cbox.classList.remove("drag-over"));
+  cbox.addEventListener("drop", (e) => {
+    e.preventDefault();
+    cbox.classList.remove("drag-over");
+    if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
   });
   $("btn-send").addEventListener("click", () => handleSend());
 

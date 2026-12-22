@@ -19,7 +19,36 @@ const rateBuckets = new Map();
 const MAX_HISTORY_MESSAGES = 10;
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_SYSTEM_CHARS = 6000;
-const UPSTREAM_TIMEOUT_MS = 25000;
+const MAX_ATTACHMENTS = 4;
+const MAX_ATTACHMENT_B64_CHARS = 5200000; // ~3.8 MB raw file
+const MAX_TEXT_ATTACHMENT_CHARS = 12000;
+const UPSTREAM_TIMEOUT_MS = 28000;
+const ALLOWED_BINARY_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "application/pdf",
+]);
+
+function sanitizeAttachments(raw) {
+  if (!Array.isArray(raw)) return [];
+  const clean = [];
+  for (const item of raw.slice(0, MAX_ATTACHMENTS)) {
+    if (!item || typeof item !== "object") continue;
+    const name = String(item.name || "file").replace(/[^\w.\- ()]/g, "_").slice(0, 80);
+    const kind = item.kind;
+    if (kind === "text" && typeof item.text === "string" && item.text.trim()) {
+      clean.push({ name, kind: "text", mimeType: "text/plain", text: item.text.slice(0, MAX_TEXT_ATTACHMENT_CHARS) });
+    } else if ((kind === "image" || kind === "pdf") && typeof item.data === "string") {
+      const mimeType = String(item.mimeType || "").toLowerCase();
+      if (!ALLOWED_BINARY_MIMES.has(mimeType)) continue;
+      if (item.data.length === 0 || item.data.length > MAX_ATTACHMENT_B64_CHARS) continue;
+      clean.push({ name, kind, mimeType, data: item.data });
+    }
+  }
+  return clean;
+}
 
 function checkRateLimit(ip, env) {
   const now = Date.now();
@@ -75,11 +104,28 @@ async function fetchWithTimeout(url, options, timeoutMs = UPSTREAM_TIMEOUT_MS) {
   }
 }
 
-async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, history, userMessage, extraHeaders = {} }) {
+async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, history, userMessage, attachments = [], extraHeaders = {} }) {
+  const textParts = [userMessage || "Analyze the attached file simply."];
+  const imageParts = [];
+  for (const att of attachments) {
+    if (att.kind === "text") {
+      textParts.push(`\n--- Attached file: ${att.name} ---\n${att.text}`);
+    } else if (att.kind === "image") {
+      imageParts.push({
+        type: "image_url",
+        image_url: { url: `data:${att.mimeType};base64,${att.data}` },
+      });
+    } else if (att.kind === "pdf") {
+      textParts.push(`\n[Note: PDF "${att.name}" was attached — switch to Gemini for full PDF reading.]`);
+    }
+  }
+  const userContent = imageParts.length > 0
+    ? [{ type: "text", text: textParts.join("\n") }, ...imageParts]
+    : textParts.join("\n");
   const messages = [
     ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
     ...history,
-    { role: "user", content: userMessage },
+    { role: "user", content: userContent },
   ];
   const res = await fetchWithTimeout(endpoint, {
     method: "POST",
@@ -105,14 +151,24 @@ async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, his
   return { text, model };
 }
 
-async function callGemini({ apiKey, model, systemPrompt, history, userMessage }) {
+async function callGemini({ apiKey, model, systemPrompt, history, userMessage, attachments = [] }) {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const userParts = [];
+  let combinedText = userMessage || "Analyze the attached file simply.";
+  for (const att of attachments) {
+    if (att.kind === "text") {
+      combinedText += `\n\n--- Attached file: ${att.name} ---\n${att.text}`;
+    } else if (att.kind === "image" || att.kind === "pdf") {
+      userParts.push({ inlineData: { mimeType: att.mimeType, data: att.data } });
+    }
+  }
+  userParts.unshift({ text: combinedText });
   const contents = [
     ...history.map((m) => ({
       role: m.role === "assistant" ? "model" : "user",
       parts: [{ text: m.content }],
     })),
-    { role: "user", parts: [{ text: userMessage }] },
+    { role: "user", parts: userParts },
   ];
   const body = {
     contents,
@@ -253,7 +309,9 @@ export async function onRequestPost(context) {
     );
   }
 
-  const userMessage = typeof body?.userMessage === "string" ? body.userMessage.trim().slice(0, MAX_MESSAGE_CHARS) : "";
+  const attachments = sanitizeAttachments(body?.attachments);
+  const rawUserMessage = typeof body?.userMessage === "string" ? body.userMessage.trim().slice(0, MAX_MESSAGE_CHARS) : "";
+  const userMessage = rawUserMessage || (attachments.length > 0 ? "Is file/photo ko dekho aur simple me samjhao." : "");
   if (!userMessage) {
     return new Response(
       JSON.stringify({ error: "userMessage is required.", code: "EMPTY_MESSAGE" }),
@@ -267,7 +325,7 @@ export async function onRequestPost(context) {
   const errors = [];
   for (const provider of chain) {
     try {
-      const result = await provider.run({ systemPrompt, history, userMessage });
+      const result = await provider.run({ systemPrompt, history, userMessage, attachments });
       return new Response(
         JSON.stringify({
           text: result.text,
