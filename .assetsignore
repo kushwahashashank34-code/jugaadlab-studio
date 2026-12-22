@@ -1,0 +1,14 @@
+.git
+.gitignore
+.assetsignore
+.dev.vars
+.dev.vars.example
+functions
+tests
+dist
+worker.js
+wrangler.toml
+build-preview.mjs
+package.json
+README.md
+node_modules
