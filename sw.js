@@ -5,7 +5,7 @@
  * - Stale-while-revalidate for JS, CSS, icons, and manifest.
  */
 
-const CACHE_NAME = "jugaadlab-studio-v2.5";
+const CACHE_NAME = "jugaadlab-studio-v2.6";
 const APP_SHELL = [
   "/",
   "/index.html",

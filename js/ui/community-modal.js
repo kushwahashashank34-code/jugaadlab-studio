@@ -14,11 +14,17 @@ export function loadCommunityProfile(authUser = null) {
   const userId = authUser?.sub
     ? `g_${String(authUser.sub).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32)}`
     : (saved?.userId || `u_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`);
+  const completed = Boolean(
+    saved?.completed &&
+    String(saved?.name || "").trim().length >= 2 &&
+    String(saved?.city || "").trim().length >= 2
+  );
   const profile = {
     userId,
-    name: saved?.name || authUser?.name || "Student Maker",
+    name: saved?.name || authUser?.name || "",
     city: saved?.city || "",
     skills: saved?.skills || "Arduino, Projects",
+    completed,
     blockedIds: Array.isArray(saved?.blockedIds) ? saved.blockedIds : [],
     blockedNames: saved?.blockedNames && typeof saved.blockedNames === "object" ? saved.blockedNames : {},
   };
@@ -69,6 +75,8 @@ export function createCommunityController({ getAuthUser, onToast }) {
   const blockedSet = () => new Set(cState.profile.blockedIds || []);
 
   async function refreshHeartbeat() {
+    cState.profile = loadCommunityProfile(getAuthUser());
+    if (!cState.profile.completed) return;
     try {
       const data = await commFetch("/api/community/heartbeat", {
         method: "POST",
@@ -83,7 +91,37 @@ export function createCommunityController({ getAuthUser, onToast }) {
       cState.persistent = data.persistent;
       cState.totalOnline = data.totalOnline || 0;
       cState.online = (data.online || []).filter((u) => !blockedSet().has(u.id));
+      const badge = document.getElementById("online-count-badge");
+      if (badge) {
+        badge.textContent = String(Math.max(1, cState.totalOnline));
+        badge.classList.remove("hidden");
+      }
     } catch {}
+  }
+
+  let bgTimer = null;
+  function startPresenceLoop() {
+    clearInterval(bgTimer);
+    refreshHeartbeat();
+    bgTimer = setInterval(() => {
+      if (!document.hidden && cState.profile.completed) refreshHeartbeat();
+    }, 60000);
+  }
+
+  function isProfileComplete() {
+    cState.profile = loadCommunityProfile(getAuthUser());
+    return cState.profile.completed;
+  }
+
+  function saveOnboardingProfile({ name, city, skills }) {
+    cState.profile = loadCommunityProfile(getAuthUser());
+    cState.profile.name = String(name || "").trim().slice(0, 40);
+    cState.profile.city = String(city || "").trim().slice(0, 40);
+    cState.profile.skills = String(skills || "").trim().slice(0, 80) || "Arduino, Projects";
+    cState.profile.completed = Boolean(cState.profile.name.length >= 2 && cState.profile.city.length >= 2);
+    saveCommunityProfile(cState.profile);
+    if (cState.profile.completed) startPresenceLoop();
+    return cState.profile;
   }
 
   async function refreshRoom() {
@@ -451,6 +489,7 @@ export function createCommunityController({ getAuthUser, onToast }) {
         cState.profile.name = document.getElementById("prof-name")?.value.trim() || "Student Maker";
         cState.profile.city = document.getElementById("prof-city")?.value.trim() || "";
         cState.profile.skills = document.getElementById("prof-skills")?.value.trim() || "";
+        cState.profile.completed = Boolean(cState.profile.name.length >= 2 && cState.profile.city.length >= 2);
         saveCommunityProfile(cState.profile);
         await refreshHeartbeat();
         onToast("Profile saved! ✓");
@@ -481,5 +520,13 @@ export function createCommunityController({ getAuthUser, onToast }) {
     cState.pollTimer = null;
   }
 
-  return { open, close, bindEvents, refreshPresence: refreshHeartbeat };
+  return {
+    open,
+    close,
+    bindEvents,
+    refreshPresence: refreshHeartbeat,
+    startPresenceLoop,
+    isProfileComplete,
+    saveOnboardingProfile,
+  };
 }

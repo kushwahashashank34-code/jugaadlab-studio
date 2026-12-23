@@ -276,6 +276,42 @@
       </div>
     </div>
 
+    <!-- First-Time Maker Profile Onboarding Gate -->
+    <div class="modal-backdrop hidden" id="profile-gate-modal" role="dialog" aria-modal="true" aria-labelledby="pg-heading">
+      <div class="modal-card" style="max-width:430px">
+        <div class="modal-header" style="border-bottom:0;padding-bottom:6px">
+          <div style="display:flex;align-items:center;gap:10px">
+            <div class="brand-badge" style="width:36px;height:36px">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>
+            </div>
+            <div>
+              <h2 id="pg-heading" style="margin:0;font-size:17px">Welcome to JugaadLab!</h2>
+              <div style="font-size:12px;color:var(--text-muted)">5-second Maker Profile</div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-body" style="padding-top:6px">
+          <p class="muted-note" style="margin-bottom:12px">Aage badhne se pehle apna naam aur city daalo — taaki online dost, help chat aur nearby buyers aapko pehchaan sakein!</p>
+          <form id="pg-form" autocomplete="on">
+            <div class="field-group">
+              <label class="field-label" for="pg-name">Your Name *</label>
+              <input id="pg-name" type="text" class="field-input" required maxlength="40" placeholder="e.g. Shashank / Rohan / Priya" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pg-city">City / Area * <span style="font-weight:400">(Exact address nahi chahiye!)</span></label>
+              <input id="pg-city" type="text" class="field-input" required maxlength="40" placeholder="e.g. Patna, Lucknow, Delhi, Pune" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="pg-skills">What do you like? (Optional)</label>
+              <input id="pg-skills" type="text" class="field-input" maxlength="80" placeholder="e.g. Arduino, ESP32, Robots, Coding" />
+            </div>
+            <button type="submit" class="btn-primary full" style="margin-top:6px;padding:11px;font-size:14px">🚀 Save Profile &amp; Go Online</button>
+          </form>
+          <p class="muted-note" style="font-size:11px;text-align:center;margin:10px 0 0">Sirf 1 baar poochhta hai — agle time se seedha khul jayega.</p>
+        </div>
+      </div>
+    </div>
+
     <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
     <script type="module" src="./js/app.js"></script>

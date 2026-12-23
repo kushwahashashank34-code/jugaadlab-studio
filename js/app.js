@@ -1196,6 +1196,10 @@ function bindEvents() {
     $("tools-modal").classList.remove("hidden");
   });
   $("btn-open-community")?.addEventListener("click", () => {
+    if (!window.__jlCommunity?.isProfileComplete()) {
+      $("profile-gate-modal")?.classList.remove("hidden");
+      return;
+    }
     window.__jlCommunity?.open("help");
   });
   $("pinned-bar")?.addEventListener("click", (e) => {
@@ -1611,7 +1615,7 @@ function bindEvents() {
   document.querySelectorAll("[data-close]").forEach((btn) => {
     btn.addEventListener("click", () => $(btn.dataset.close).classList.add("hidden"));
   });
-  document.querySelectorAll(".modal-backdrop").forEach((bd) => {
+  document.querySelectorAll(".modal-backdrop:not(#profile-gate-modal)").forEach((bd) => {
     bd.addEventListener("click", (e) => { if (e.target === bd) bd.classList.add("hidden"); });
   });
 
@@ -1681,7 +1685,7 @@ function bindEvents() {
       $("thread-search").focus();
     }
     if (e.key === "Escape") {
-      document.querySelectorAll(".modal-backdrop").forEach((m) => m.classList.add("hidden"));
+      document.querySelectorAll(".modal-backdrop:not(#profile-gate-modal)").forEach((m) => m.classList.add("hidden"));
     }
   });
 }
@@ -1757,6 +1761,26 @@ async function boot() {
   });
   window.__jlCommunity = community;
   community.bindEvents();
+
+  // First-time mandatory Maker Profile onboarding gate
+  const gateModal = $("profile-gate-modal");
+  const gateForm = $("pg-form");
+  if (gateForm && gateModal) {
+    gateForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const name = $("pg-name")?.value.trim() || "";
+      const city = $("pg-city")?.value.trim() || "";
+      const skills = $("pg-skills")?.value.trim() || "";
+      if (name.length < 2 || city.length < 2) {
+        showToast("Please apna naam aur city dono daalo!");
+        return;
+      }
+      community.saveOnboardingProfile({ name, city, skills });
+      gateModal.classList.add("hidden");
+      showToast(`Welcome, ${name}! Ab aap live online ho 🎉`);
+    });
+  }
+
   renderAll();
   const [health, auth] = await Promise.all([probeCloudHealth(), fetchAuthState()]);
   state.cloudHealth = health;
@@ -1765,7 +1789,12 @@ async function boot() {
     if (auth.syncConfigured) state.cloudHealth.syncConfigured = true;
     await syncAfterLogin();
   }
-  community.refreshPresence();
+  if (community.isProfileComplete()) {
+    community.startPresenceLoop();
+  } else {
+    gateModal?.classList.remove("hidden");
+    setTimeout(() => $("pg-name")?.focus(), 120);
+  }
   renderStatusPill();
   renderAccountSlot();
 }
