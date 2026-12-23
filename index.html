@@ -102,6 +102,7 @@
           </div>
 
           <div class="topbar-right">
+            <button type="button" class="pill-btn" id="btn-open-community" title="Online Makers, Help Chat & Buy/Sell Components">👥 <span class="hide-xs">Community</span> <span class="badge ok hidden" id="online-count-badge" style="padding:1px 5px;font-size:10px">1</span></button>
             <button type="button" class="pill-btn" id="btn-open-tools" title="Maker Tools (Resistor, Battery, Error Fixer, Viva Judge, Poster)">🧰 <span class="hide-xs">Tools</span></button>
             <button type="button" class="pill-btn" id="btn-lang-toggle" title="Switch Hinglish / English / हिंदी">
               <span id="lang-label">Hinglish</span>
@@ -254,6 +255,24 @@
           <button type="button" class="icon-btn" data-close="tools-modal" aria-label="Close">✕</button>
         </div>
         <div id="tools-modal-body" class="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- Community Hub Modal (Online Makers, Nearby Help Chat, Buy/Sell Market, DM & Block) -->
+    <div class="modal-backdrop hidden" id="community-modal" role="dialog" aria-modal="true" aria-labelledby="community-heading">
+      <div class="modal-card wide" style="max-height:92vh">
+        <div class="modal-header">
+          <h2 id="community-heading">👥 Maker Community &amp; Market</h2>
+          <button type="button" class="icon-btn" data-close="community-modal" aria-label="Close">✕</button>
+        </div>
+        <div id="comm-status-bar" class="comm-status-bar">Connecting…</div>
+        <div class="modal-tabs" id="community-tabs">
+          <button type="button" class="modal-tab active" data-ctab="help">Online &amp; Help</button>
+          <button type="button" class="modal-tab" data-ctab="market">Buy / Sell Parts</button>
+          <button type="button" class="modal-tab" data-ctab="dm">Direct Chat</button>
+          <button type="button" class="modal-tab" data-ctab="profile">Profile &amp; Block</button>
+        </div>
+        <div id="community-body" class="modal-body"></div>
       </div>
     </div>
 

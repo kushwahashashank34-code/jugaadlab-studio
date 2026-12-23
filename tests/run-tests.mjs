@@ -24,6 +24,7 @@ import {
   computeBadges,
   getIndiaBuyLinks,
 } from "../js/engine/tools.js";
+import { onRequestCommunity } from "../functions/api/community.js";
 
 let passed = 0;
 async function test(name, fn) {
@@ -311,6 +312,38 @@ await test("Maker tools compute resistor value, battery runtime, enclosure SVG &
   assert.ok(parseErrorOffline("error: expected ';' before '}'").includes("semicolon"));
   assert.ok(getIndiaBuyLinks("HC-SR04").robu.includes("robu.in"));
   assert.ok(computeBadges([{ blueprint: BLUEPRINTS["plant-watering"], checkedSteps: { 0: true }, messages: [{}] }]).unlockedCount >= 1);
+});
+
+await test("Community API handles heartbeat, nearby filter, help chat, buy/sell market & DMs", async () => {
+  const store = new Map();
+  const env = { USER_DATA: { get: async (k) => store.get(k) || null, put: async (k, v) => store.set(k, v) } };
+  const call = (path, method = "GET", body = null) =>
+    onRequestCommunity({
+      request: new Request(`https://jugaadlab.pages.dev${path}`, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }),
+      env,
+    }).then((r) => r.json());
+
+  const hb = await call("/api/community/heartbeat", "POST", { userId: "u1", name: "Shashank", city: "Patna" });
+  assert.equal(hb.totalOnline, 1);
+
+  const postMsg = await call("/api/community/room", "POST", { userId: "u1", name: "Shashank", city: "Patna", text: "Need Arduino help" });
+  assert.equal(postMsg.ok, true);
+  const room = await call("/api/community/room");
+  assert.equal(room.messages.length, 1);
+
+  const listed = await call("/api/community/market", "POST", { userId: "u1", name: "Shashank", title: "Arduino Uno", priceInr: 250, city: "Patna" });
+  assert.equal(listed.ok, true);
+  const market = await call("/api/community/market?city=patna");
+  assert.equal(market.listings.length, 1);
+
+  const dmSent = await call("/api/community/dm", "POST", { fromId: "u2", fromName: "Rahul", toId: "u1", text: "Available hai?" });
+  assert.equal(dmSent.ok, true);
+  const dm = await call("/api/community/dm?userId=u1&peerId=u2");
+  assert.equal(dm.messages.length, 1);
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);

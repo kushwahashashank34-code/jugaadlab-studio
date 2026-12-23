@@ -18,6 +18,7 @@ import {
   onRequestPut as syncPut,
   onRequestOptions as syncOptions,
 } from "./functions/api/sync.js";
+import { onRequestCommunity } from "./functions/api/community.js";
 
 function methodNotAllowed() {
   return new Response(JSON.stringify({ error: "Method not allowed" }), {
@@ -72,6 +73,10 @@ export default {
       if (request.method === "GET") return syncGet(context);
       if (request.method === "PUT") return syncPut(context);
       return methodNotAllowed();
+    }
+
+    if (url.pathname.startsWith("/api/community/")) {
+      return onRequestCommunity(context);
     }
 
     if (env.ASSETS && typeof env.ASSETS.fetch === "function") {

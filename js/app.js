@@ -31,6 +31,7 @@ import {
   downloadWordReport,
 } from "./engine/tools.js";
 import { renderToolsModal, bindToolsModalEvents } from "./ui/tools-modal.js";
+import { createCommunityController } from "./ui/community-modal.js";
 import {
   fetchAuthState,
   signInWithGoogleCredential,
@@ -1194,6 +1195,9 @@ function bindEvents() {
     refreshToolsModal();
     $("tools-modal").classList.remove("hidden");
   });
+  $("btn-open-community")?.addEventListener("click", () => {
+    window.__jlCommunity?.open("help");
+  });
   $("pinned-bar")?.addEventListener("click", (e) => {
     const row = e.target.closest("[data-jump-pin]");
     if (row) document.getElementById(`msg-${row.dataset.jumpPin}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1747,6 +1751,12 @@ async function boot() {
     },
   });
   initVoiceInput();
+  const community = createCommunityController({
+    getAuthUser: () => state.authUser,
+    onToast: showToast,
+  });
+  window.__jlCommunity = community;
+  community.bindEvents();
   renderAll();
   const [health, auth] = await Promise.all([probeCloudHealth(), fetchAuthState()]);
   state.cloudHealth = health;
@@ -1755,6 +1765,7 @@ async function boot() {
     if (auth.syncConfigured) state.cloudHealth.syncConfigured = true;
     await syncAfterLogin();
   }
+  community.refreshPresence();
   renderStatusPill();
   renderAccountSlot();
 }

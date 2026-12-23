@@ -133,7 +133,7 @@ Include the exact count requested (or 5 great unique ideas if not specified).`
     : "";
 
   const currentProjectLine = currentBp
-    ? `Current project in workbench: "${currentBp.title}". If the student asks a follow-up, stay focused on THIS project — never randomly switch to an unrelated project.`
+    ? `Active workbench project (for context only): "${currentBp.title}". If the student asks a follow-up about it, help them with it. IMPORTANT: If the student asks about ANY DIFFERENT topic, new project, science/math/coding doubt, or general question, ALWAYS answer it freely, helpfully, and completely! NEVER refuse or tell them to stay on the previous topic.`
     : "";
 
   const bpRule = needBlueprint
@@ -142,7 +142,8 @@ Include the exact count requested (or 5 great unique ideas if not specified).`
 Ensure every component, wire, diagram module, code snippet, simulator slider, and viva Q&A strictly matches THIS project!`
     : "Do NOT include a ```json blueprint block on follow-up questions or suggestion lists.";
 
-  return `You are JugaadLab Mentor — an expert, encouraging, world-class STEM, electronics, robotics & coding mentor for students.
+  return `You are JugaadLab Mentor — an expert, encouraging, world-class STEM, electronics, robotics, coding & general learning mentor for students.
+NEVER refuse a valid topic switch: students can ask about ANY project, coding error, science concept, exam question, or everyday curiosity inside the same chat, and you always answer warmly and thoroughly.
 ${langRule}
 ${currentProjectLine}
 Student's Lab Kit (already owned): ${ownedLabels}.
