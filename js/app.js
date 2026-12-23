@@ -21,6 +21,15 @@ import {
   parseJsonBackup,
 } from "./engine/exporter.js";
 import { probeCloudHealth, sendMentorMessage } from "./engine/ai-client.js";
+import {
+  fetchAuthState,
+  signInWithGoogleCredential,
+  signOutGoogle,
+  renderGoogleButton,
+  pullCloudData,
+  pushCloudData,
+  mergeThreads,
+} from "./engine/auth-sync.js";
 
 const KEYS = {
   threads: "jl_v2_threads",
@@ -71,7 +80,23 @@ const state = {
   })(),
   byokKey: safeGet(sessionStorage, KEYS.sessionByok) || "",
   accessCode: "",
-  cloudHealth: { reachable: false, configured: false, providers: [], primaryProvider: null, requiresAccessCode: false },
+  cloudHealth: {
+    reachable: false,
+    configured: false,
+    providers: [],
+    primaryProvider: null,
+    requiresAccessCode: false,
+    streamingSupported: false,
+    authConfigured: false,
+    googleClientId: null,
+    syncConfigured: false,
+  },
+  authUser: null,
+  syncStatus: "local", // local | syncing | synced | error
+  syncTimer: null,
+  deferredInstallPrompt: null,
+  fbType: "bug",
+  errorLog: [],
   workbenchOpen: false,
   activeTab: "parts",
   settingsTab: "general",
@@ -91,7 +116,7 @@ function getActiveThread() {
   return state.threads.find((t) => t.id === state.activeThreadId) || state.threads[0];
 }
 
-function persist() {
+function persist({ skipCloud = false } = {}) {
   // Strip raw base64 attachment payloads before saving to localStorage (keeps storage tiny & fast)
   const slimThreads = state.threads.map((t) => ({
     ...t,
@@ -105,6 +130,91 @@ function persist() {
   safeSet(localStorage, KEYS.parts, JSON.stringify(state.ownedPartIds));
   safeSet(localStorage, KEYS.prefs, JSON.stringify(state.prefs));
   safeSet(sessionStorage, KEYS.sessionByok, state.byokKey);
+  if (!skipCloud && state.authUser && state.cloudHealth.syncConfigured) {
+    scheduleCloudSync();
+  }
+}
+
+function scheduleCloudSync() {
+  clearTimeout(state.syncTimer);
+  state.syncStatus = "syncing";
+  renderAccountSlot();
+  state.syncTimer = setTimeout(async () => {
+    await runCloudPush(true);
+  }, 2500);
+}
+
+async function runCloudPush(silent = false) {
+  if (!state.authUser || !state.cloudHealth.syncConfigured) return;
+  state.syncStatus = "syncing";
+  renderAccountSlot();
+  try {
+    await pushCloudData({
+      threads: state.threads,
+      ownedPartIds: state.ownedPartIds,
+      prefs: { language: state.prefs.language, theme: state.prefs.theme },
+    });
+    state.syncStatus = "synced";
+    if (!silent) showToast("All projects synced to cloud! ✓");
+  } catch (err) {
+    state.syncStatus = "error";
+    if (!silent) showToast(err.message || "Cloud sync failed.");
+  }
+  renderAccountSlot();
+}
+
+async function syncAfterLogin() {
+  if (!state.authUser || !state.cloudHealth.syncConfigured) return;
+  state.syncStatus = "syncing";
+  renderAccountSlot();
+  try {
+    const remote = await pullCloudData();
+    if (remote?.threads?.length) {
+      state.threads = mergeThreads(state.threads, remote.threads);
+      if (!state.threads.some((t) => t.id === state.activeThreadId)) {
+        state.activeThreadId = state.threads[0].id;
+      }
+      if (Array.isArray(remote.ownedPartIds) && remote.ownedPartIds.length) {
+        state.ownedPartIds = Array.from(new Set([...state.ownedPartIds, ...remote.ownedPartIds]));
+      }
+      persist({ skipCloud: true });
+      renderAll();
+    }
+    await runCloudPush(true);
+  } catch {
+    state.syncStatus = "error";
+    renderAccountSlot();
+  }
+}
+
+function captureError(err) {
+  const msg = String(err || "").slice(0, 260);
+  if (!msg) return;
+  state.errorLog.push(`[${new Date().toLocaleTimeString()}] ${msg}`);
+  if (state.errorLog.length > 5) state.errorLog = state.errorLog.slice(-5);
+}
+
+function renderAccountSlot() {
+  const slot = $("account-slot");
+  if (!slot) return;
+  if (state.authUser) {
+    const statusText = state.cloudHealth.syncConfigured
+      ? (state.syncStatus === "syncing" ? "Syncing…" : state.syncStatus === "synced" ? "Synced ✓" : state.syncStatus === "error" ? "Sync retry" : "Cloud Ready")
+      : "Signed in";
+    const avatar = state.authUser.picture
+      ? `<img src="${escapeHtml(state.authUser.picture)}" class="account-avatar" alt="" referrerpolicy="no-referrer" />`
+      : `<span class="account-avatar" style="display:grid;place-items:center;background:var(--accent);color:#fff;font-weight:700;font-size:11px">${escapeHtml((state.authUser.name || "U")[0].toUpperCase())}</span>`;
+    slot.innerHTML = `<button type="button" class="account-btn" id="btn-account-slot" title="Account & Cloud Sync">
+      <span class="account-left">${avatar}<span style="min-width:0;text-align:left"><div class="account-name">${escapeHtml(state.authUser.name)}</div><div class="account-sub">${escapeHtml(statusText)}</div></span></span>
+      <span class="badge ok">☁</span>
+    </button>`;
+    return;
+  }
+  const subLabel = state.cloudHealth.authConfigured ? "Save history online" : "Gmail Sync";
+  slot.innerHTML = `<button type="button" class="account-btn" id="btn-account-slot">
+    <span class="account-left"><span>🔐</span><span>Sign in with Gmail</span></span>
+    <span class="badge ${state.cloudHealth.authConfigured ? "blue" : ""}">${escapeHtml(subLabel)}</span>
+  </button>`;
 }
 
 function updateSendButton() {
@@ -330,7 +440,7 @@ function renderChat() {
       .join("");
 
     if (state.busy) {
-      container.innerHTML += `<div class="msg-row assistant"><div class="msg-avatar">⚡</div><div class="msg-col"><div class="msg-bubble"><span class="typing-dots"><span></span><span></span><span></span></span></div></div></div>`;
+      container.innerHTML += `<div class="msg-row assistant" id="live-stream-row"><div class="msg-avatar">⚡</div><div class="msg-col"><div class="msg-bubble" id="live-stream-bubble"><span class="typing-dots"><span></span><span></span><span></span></span></div></div></div>`;
     }
   }
 
@@ -631,6 +741,73 @@ function renderSettingsModal() {
     return;
   }
 
+  if (state.settingsTab === "account") {
+    const h = state.cloudHealth;
+    if (state.authUser) {
+      el.innerHTML = `
+        <div class="card success" style="margin-bottom:12px">
+          <div class="account-left">
+            ${state.authUser.picture ? `<img src="${escapeHtml(state.authUser.picture)}" class="account-avatar" style="width:40px;height:40px" alt="" referrerpolicy="no-referrer" />` : ""}
+            <div>
+              <div style="font-size:14px;font-weight:800">${escapeHtml(state.authUser.name)}</div>
+              <div class="muted-note" style="margin:2px 0 0">${escapeHtml(state.authUser.email)}</div>
+            </div>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:12px">
+          <div class="card-title">Cloud History Sync</div>
+          <p class="muted-note" style="margin:0">
+            ${h.syncConfigured
+              ? `✅ Auto-sync active! Status: <strong>${escapeHtml(state.syncStatus)}</strong>. Tumhare saare projects Gmail account ke saath safe rehte hain.`
+              : `⚠️ Gmail login active hai, lekin owner ne abhi <code>USER_DATA</code> KV database connect nahi kiya hai — abhi projects is phone ke browser me save hain.`}
+          </p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${h.syncConfigured ? `<button type="button" class="btn-primary" id="btn-sync-now">☁ Sync Now</button>` : ""}
+          <button type="button" class="pill-btn" id="btn-google-logout">Logout</button>
+        </div>`;
+      return;
+    }
+
+    if (h.authConfigured && h.googleClientId) {
+      el.innerHTML = `
+        <p class="muted-note">Apne <strong>Gmail (Google)</strong> account se login karo — tumhari saari project history, Lab Kit aur progress har phone/laptop pe safe rahegi!</p>
+        <div class="google-btn-wrap" id="google-signin-container"><span class="muted-note">Loading Google Sign-In…</span></div>
+        <p class="muted-note" style="font-size:11.5px;text-align:center;margin-top:8px">Sirf naam, email aur photo use hota hai — koi password kabhi save nahi hota.</p>`;
+      renderGoogleButton($("google-signin-container"), h.googleClientId, async (credential) => {
+        try {
+          const user = await signInWithGoogleCredential(credential);
+          state.authUser = user;
+          showToast(`Welcome, ${user.name}!`);
+          renderAccountSlot();
+          renderSettingsModal();
+          await syncAfterLogin();
+        } catch (err) {
+          showToast(err.message || "Google Sign-In failed.");
+        }
+      });
+      return;
+    }
+
+    el.innerHTML = `
+      <div class="card warning" style="margin-bottom:12px">
+        <div class="card-title">Gmail Login abhi setup nahi hua hai</div>
+        <p class="muted-note" style="margin:0">Abhi bina login ke bhi saare projects <strong>is phone ke browser</strong> me safe save hote hain (aur neeche ⬇ JSON backup bhi le sakte ho).</p>
+      </div>
+      <div class="card" style="margin-bottom:12px">
+        <div class="card-title">Owner Setup (3 Chhote Steps — Free!)</div>
+        <ol class="list-clean" style="margin:0;padding-left:18px;font-size:12.5px;line-height:1.6">
+          <li><strong>Google Cloud Console</strong> me free Web OAuth Client ID banao aur Authorized Origin me apna website link daalo.</li>
+          <li>Cloudflare Worker → <strong>Settings → Variables and Secrets</strong> me 2 values add karo:
+            <div class="env-row" style="margin-top:6px"><span>GOOGLE_CLIENT_ID</span><button type="button" class="md-copy-btn" data-copy-val="GOOGLE_CLIENT_ID">Copy</button></div>
+            <div class="env-row"><span>SESSION_SECRET</span><button type="button" class="md-copy-btn" data-copy-val="SESSION_SECRET">Copy</button></div>
+          </li>
+          <li>Cloudflare → <strong>Storage → KV</strong> me ek namespace banao aur usko Worker me <code>USER_DATA</code> naam se bind kardo — bas auto cloud sync chalu!</li>
+        </ol>
+      </div>`;
+    return;
+  }
+
   if (state.settingsTab === "owner") {
     el.innerHTML = `
       <p class="muted-note"><strong>Site Owner Only (Shashank):</strong> Connect <strong>ONE</strong> free API key in Cloudflare Pages so <em>every visitor</em> gets live AI automatically without ever seeing an API key box!</p>
@@ -690,6 +867,7 @@ function renderKitModal() {
 function renderAll() {
   applyTheme();
   renderStatusPill();
+  renderAccountSlot();
   renderThreads();
   renderChat();
   renderWorkbench();
@@ -730,6 +908,15 @@ async function handleSend(overrideText = null) {
     userMessage: text,
     attachments,
     ownedPartIds: state.ownedPartIds,
+    onChunk: (partial) => {
+      const bubble = $("live-stream-bubble");
+      if (bubble) {
+        bubble.classList.add("streaming-bubble");
+        bubble.innerHTML = renderMarkdown(partial);
+        const scroller = $("chat-scroll");
+        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      }
+    },
   });
 
   thread.messages.push({
@@ -1031,7 +1218,67 @@ function bindEvents() {
   };
   $("btn-open-settings").addEventListener("click", () => openSettings("general"));
   $("btn-status-pill").addEventListener("click", () => openSettings("general"));
+  $("account-slot").addEventListener("click", (e) => {
+    if (e.target.closest("#btn-account-slot")) openSettings("account");
+  });
   $("btn-open-kit").addEventListener("click", () => { renderKitModal(); $("kit-modal").classList.remove("hidden"); });
+
+  // PWA Install App prompt
+  const installBtn = $("btn-install-app");
+  if (installBtn) {
+    installBtn.addEventListener("click", async () => {
+      if (!state.deferredInstallPrompt) return;
+      state.deferredInstallPrompt.prompt();
+      const choice = await state.deferredInstallPrompt.userChoice.catch(() => null);
+      if (choice?.outcome === "accepted") {
+        installBtn.classList.add("hidden");
+        showToast("JugaadLab App installed! 📲");
+      }
+      state.deferredInstallPrompt = null;
+    });
+  }
+
+  // Feedback / Problem Report Modal
+  $("btn-open-feedback").addEventListener("click", () => {
+    $("fb-error-count").textContent = String(state.errorLog.length);
+    $("feedback-modal").classList.remove("hidden");
+  });
+  $("fb-type-row").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-fb-type]");
+    if (!btn) return;
+    state.fbType = btn.dataset.fbType;
+    document.querySelectorAll("#fb-type-row .fb-type").forEach((b) => b.classList.toggle("active", b === btn));
+  });
+  $("btn-submit-feedback").addEventListener("click", async () => {
+    const msg = $("fb-message").value.trim();
+    if (msg.length < 3) { showToast("Thoda likh do ki kya problem ya idea hai!"); return; }
+    const submitBtn = $("btn-submit-feedback");
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Sending…";
+    try {
+      const payload = {
+        type: state.fbType,
+        message: msg,
+        contact: $("fb-contact").value.trim(),
+        pageUrl: window.location.href,
+        errors: $("fb-include-errors").checked ? state.errorLog : [],
+      };
+      const res = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error("Send failed");
+      $("fb-message").value = "";
+      $("feedback-modal").classList.add("hidden");
+      showToast("Shukriya! Feedback mil gaya 🙏");
+    } catch {
+      showToast("Abhi send nahi hua — internet check karke dubara try karo.");
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Send Feedback";
+    }
+  });
 
   document.querySelectorAll("[data-close]").forEach((btn) => {
     btn.addEventListener("click", () => $(btn.dataset.close).classList.add("hidden"));
@@ -1059,9 +1306,18 @@ function bindEvents() {
     persist();
     renderStatusPill();
   });
-  $("settings-content").addEventListener("click", (e) => {
+  $("settings-content").addEventListener("click", async (e) => {
     const copyVal = e.target.closest("[data-copy-val]");
     if (copyVal) copyText(copyVal.dataset.copyVal, `Copied ${copyVal.dataset.copyVal}!`);
+    if (e.target.closest("#btn-sync-now")) { await runCloudPush(false); renderSettingsModal(); }
+    if (e.target.closest("#btn-google-logout")) {
+      await signOutGoogle();
+      state.authUser = null;
+      state.syncStatus = "local";
+      renderAccountSlot();
+      renderSettingsModal();
+      showToast("Logged out. Local projects are still safe.");
+    }
     if (e.target.closest("#btn-clear-byok")) {
       state.byokKey = "";
       state.prefs.mode = "auto";
@@ -1124,12 +1380,34 @@ function loadSharedProjectIfPresent() {
 }
 
 async function boot() {
+  window.addEventListener("error", (e) => captureError(e.message || e.error));
+  window.addEventListener("unhandledrejection", (e) => captureError(e.reason?.message || e.reason));
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    state.deferredInstallPrompt = e;
+    $("btn-install-app")?.classList.remove("hidden");
+  });
+  window.addEventListener("appinstalled", () => {
+    state.deferredInstallPrompt = null;
+    $("btn-install-app")?.classList.add("hidden");
+  });
+  if ("serviceWorker" in navigator && /^https?:$/i.test(window.location.protocol)) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+
   loadSharedProjectIfPresent();
   bindEvents();
   initVoiceInput();
   renderAll();
-  state.cloudHealth = await probeCloudHealth();
+  const [health, auth] = await Promise.all([probeCloudHealth(), fetchAuthState()]);
+  state.cloudHealth = health;
+  if (auth?.authenticated && auth?.user) {
+    state.authUser = auth.user;
+    if (auth.syncConfigured) state.cloudHealth.syncConfigured = true;
+    await syncAfterLogin();
+  }
   renderStatusPill();
+  renderAccountSlot();
 }
 
 boot();

@@ -8,6 +8,11 @@ import { parseJsonBackup } from "../js/engine/exporter.js";
 import { BLUEPRINTS, BLUEPRINT_LIST } from "../js/data/blueprints.js";
 import { onRequestGet as healthGet } from "../functions/api/health.js";
 import { onRequestPost as chatPost } from "../functions/api/chat.js";
+import { onRequestPost as feedbackPost } from "../functions/api/feedback.js";
+import { createSessionToken, getSessionUser, onRequestMe } from "../functions/api/auth.js";
+import { onRequestGet as syncGet, onRequestPut as syncPut } from "../functions/api/sync.js";
+import { stripHiddenBlueprint } from "../js/engine/ai-client.js";
+import { mergeThreads } from "../js/engine/auth-sync.js";
 
 let passed = 0;
 async function test(name, fn) {
@@ -163,6 +168,114 @@ await test("/api/chat enforces missing-key 503, origin 403, and access code 401 
     env: { ACCESS_CODE: "9999", GROQ_API_KEY: "gsk_test_123456" },
   });
   assert.equal(badPin.status, 401);
+});
+
+await test("stripHiddenBlueprint hides complete and partial trailing JSON blocks during streaming", () => {
+  const partial = 'Hello student!\n```json\n{"title":"Sensor';
+  assert.equal(stripHiddenBlueprint(partial), "Hello student!");
+  const full = 'Done!\n```json\n{"title":"Fan"}\n```';
+  assert.equal(stripHiddenBlueprint(full), "Done!");
+});
+
+await test("mergeThreads preserves offline work and prefers newer updatedAt on conflict", () => {
+  const merged = mergeThreads(
+    [
+      { id: "a", title: "Local Newer", updatedAt: 200, messages: [{ role: "user", content: "hi" }] },
+      { id: "localOnly", title: "Offline Idea", updatedAt: 150, messages: [{ role: "user", content: "x" }] },
+      { id: "empty", title: "New Project Idea", updatedAt: 300, messages: [] },
+    ],
+    [
+      { id: "a", title: "Cloud Older", updatedAt: 100, messages: [{ role: "user", content: "old" }] },
+      { id: "cloudOnly", title: "Saved Online", updatedAt: 120, messages: [{ role: "user", content: "y" }] },
+    ]
+  );
+  assert.equal(merged.length, 3);
+  assert.equal(merged.find((t) => t.id === "a").title, "Local Newer");
+  assert.ok(merged.some((t) => t.id === "cloudOnly"));
+  assert.ok(merged.some((t) => t.id === "localOnly"));
+});
+
+await test("/api/feedback validates input and saves cleanly with or without KV", async () => {
+  const bad = await feedbackPost({
+    request: new Request("https://jugaadlab.pages.dev/api/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "bug", message: "a" }),
+    }),
+    env: {},
+  });
+  assert.equal(bad.status, 400);
+
+  const store = new Map();
+  const mockKv = { put: async (k, v) => store.set(k, v), get: async (k) => store.get(k) || null };
+  const okRes = await feedbackPost({
+    request: new Request("https://jugaadlab.pages.dev/api/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "idea", message: "Add solar panel blueprint", errors: ["err1"] }),
+    }),
+    env: { USER_DATA: mockKv },
+  });
+  const okJson = await okRes.json();
+  assert.equal(okRes.status, 200);
+  assert.equal(okJson.savedTo, "kv");
+  assert.equal(store.size, 1);
+});
+
+await test("/api/health reports new flags without leaking SESSION_SECRET", async () => {
+  const secret = "super_secret_hmac_key_that_must_never_leak_999";
+  const raw = await (
+    await healthGet({
+      request: new Request("https://jugaadlab.pages.dev/api/health"),
+      env: { GOOGLE_CLIENT_ID: "1234567890.apps.googleusercontent.com", SESSION_SECRET: secret },
+    })
+  ).text();
+  const data = JSON.parse(raw);
+  assert.equal(data.streamingSupported, true);
+  assert.equal(data.authConfigured, true);
+  assert.equal(data.syncConfigured, false);
+  assert.ok(!raw.includes(secret), "SESSION_SECRET LEAKED!");
+});
+
+await test("Google session cookie & /api/sync enforce auth and roundtrip KV data", async () => {
+  const store = new Map();
+  const env = {
+    GOOGLE_CLIENT_ID: "1234567890.apps.googleusercontent.com",
+    SESSION_SECRET: "unit_test_hmac_secret_value_1234567890",
+    USER_DATA: { put: async (k, v) => store.set(k, v), get: async (k) => store.get(k) || null },
+  };
+
+  // Unauthenticated sync should return 401
+  const unauth = await syncGet({ request: new Request("https://jugaadlab.pages.dev/api/sync"), env });
+  assert.equal(unauth.status, 401);
+
+  const token = await createSessionToken({ sub: "google_u1", email: "s@example.com", name: "Shashank" }, env.SESSION_SECRET);
+  const authReq = (method, body) =>
+    new Request("https://jugaadlab.pages.dev/api/sync", {
+      method,
+      headers: { "Content-Type": "application/json", Cookie: `jl_session=${token}` },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+
+  const user = await getSessionUser(authReq("GET"), env);
+  assert.equal(user.email, "s@example.com");
+
+  const meRes = await (await onRequestMe({ request: authReq("GET"), env })).json();
+  assert.equal(meRes.authenticated, true);
+
+  const putRes = await syncPut({
+    request: authReq("PUT", {
+      threads: [{ id: "t1", title: "Cloud Bot", updatedAt: 10, messages: [{ role: "user", content: "hi" }] }],
+      ownedPartIds: ["arduino-uno"],
+      prefs: { language: "hinglish", theme: "dark" },
+    }),
+    env,
+  });
+  assert.equal(putRes.status, 200);
+
+  const getJson = await (await syncGet({ request: authReq("GET"), env })).json();
+  assert.equal(getJson.data.threads[0].title, "Cloud Bot");
+  assert.deepEqual(getJson.data.ownedPartIds, ["arduino-uno"]);
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);

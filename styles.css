@@ -598,6 +598,36 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   font-family: var(--font-mono); font-size: 12px; margin-bottom: 6px;
 }
 
+/* Streaming live cursor */
+.streaming-bubble::after {
+  content: "▍";
+  display: inline-block;
+  margin-left: 3px;
+  color: var(--accent);
+  animation: jlBlink 0.9s steps(1) infinite;
+}
+@keyframes jlBlink { 50% { opacity: 0; } }
+
+/* Account & Google Cloud Sync Card */
+.account-slot { margin-bottom: 6px; }
+.account-btn, .account-card {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); font-size: 12px; font-weight: 600;
+}
+.account-btn { cursor: pointer; }
+.account-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+.account-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.account-avatar { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+.account-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; font-size: 12px; }
+.account-sub { font-size: 10.5px; color: var(--text-soft); font-weight: 500; }
+.google-btn-wrap { display: flex; justify-content: center; margin: 10px 0; min-height: 40px; }
+
+/* Feedback modal */
+.fb-type-row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.fb-type.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.fb-check-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); cursor: pointer; }
+
 /* Toast */
 .toast {
   position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);

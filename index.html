@@ -3,8 +3,34 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="JugaadLab Studio v2 — Offline-first STEM, Robotics & Software Project Studio with Live Circuit Simulator, Electrical Safety Analyzer, Auto-Layout Schematics & Secure Edge AI Proxy." />
-    <title>JugaadLab Studio v2 — STEM &amp; Engineering Project Workbench</title>
+    <meta name="description" content="JugaadLab Studio — Free AI STEM, Electronics & Robotics Workbench for students. Wiring diagrams, live circuit simulator, safety score & printable PDF reports." />
+    <meta name="theme-color" content="#2563eb" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="JugaadLab" />
+
+    <!-- Open Graph / WhatsApp / Social Share Card -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="JugaadLab Studio" />
+    <meta property="og:title" content="JugaadLab Studio — AI STEM & Robotics Workbench" />
+    <meta property="og:description" content="Apna project idea, photo ya PDF bhejo — wiring diagram, live simulator, safety score & PDF report turant pao. Free for students!" />
+    <meta property="og:url" content="https://jugaadlab-studio.vsma.workers.dev/" />
+    <meta property="og:image" content="https://jugaadlab-studio.vsma.workers.dev/assets/og-card.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+
+    <!-- Twitter / X Share Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="JugaadLab Studio — AI STEM & Robotics Workbench" />
+    <meta name="twitter:description" content="Free student AI mentor with wiring diagrams, live circuit simulator, safety score & PDF reports." />
+    <meta name="twitter:image" content="https://jugaadlab-studio.vsma.workers.dev/assets/og-card.jpg" />
+
+    <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.json" />
+    <title>JugaadLab Studio — AI STEM &amp; Engineering Workbench</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
@@ -37,6 +63,11 @@
         <div class="thread-list" id="thread-list" role="list"></div>
 
         <div class="sidebar-foot">
+          <div id="account-slot" class="account-slot"></div>
+          <button type="button" class="kit-btn hidden" id="btn-install-app">
+            <span class="kit-btn-left">📲 Install App</span>
+            <span class="badge ok">Free</span>
+          </button>
           <button type="button" class="kit-btn" id="btn-open-kit">
             <span class="kit-btn-left">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
@@ -46,6 +77,7 @@
           </button>
           <div class="sidebar-foot-row">
             <button type="button" class="pill-btn flex-1" id="btn-open-settings">⚙ Settings</button>
+            <button type="button" class="icon-btn" id="btn-open-feedback" title="Feedback / Report a Problem" aria-label="Feedback or Report a Problem">💬</button>
             <button type="button" class="icon-btn" id="btn-export-json" title="Backup all projects as JSON" aria-label="Export JSON backup">⬇</button>
             <button type="button" class="icon-btn" id="btn-import-json" title="Restore projects from JSON backup" aria-label="Import JSON backup">⬆</button>
             <input type="file" id="import-file-input" accept="application/json,.json" hidden />
@@ -144,6 +176,7 @@
         </div>
         <div class="modal-tabs" id="settings-tabs">
           <button type="button" class="modal-tab active" data-stab="general">General</button>
+          <button type="button" class="modal-tab" data-stab="account">Account &amp; Sync</button>
           <button type="button" class="modal-tab" data-stab="owner">Owner API Setup</button>
           <button type="button" class="modal-tab" data-stab="byok">Advanced (Own Key)</button>
         </div>
@@ -169,6 +202,40 @@
         <div class="modal-footer">
           <button type="button" class="pill-btn" id="btn-kit-clear">Clear All</button>
           <button type="button" class="btn-primary" data-close="kit-modal">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Feedback & Bug Report Modal -->
+    <div class="modal-backdrop hidden" id="feedback-modal" role="dialog" aria-modal="true" aria-labelledby="feedback-heading">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="feedback-heading">💬 Feedback / Problem Report</h2>
+          <button type="button" class="icon-btn" data-close="feedback-modal" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="muted-note">Koi cheez kaam nahi kar rahi, ya koi naya idea hai? Seedha batao!</p>
+          <div class="fb-type-row" id="fb-type-row">
+            <button type="button" class="pill-btn fb-type active" data-fb-type="bug">🐞 Problem</button>
+            <button type="button" class="pill-btn fb-type" data-fb-type="idea">💡 Idea</button>
+            <button type="button" class="pill-btn fb-type" data-fb-type="praise">⭐ Good!</button>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="fb-message">Kya hua? (Short me likho)</label>
+            <textarea id="fb-message" class="field-input" rows="4" placeholder="Example: Diagram tab phone pe thoda cut raha hai…"></textarea>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="fb-contact">Email / Name (Optional)</label>
+            <input id="fb-contact" type="text" class="field-input" placeholder="Agar reply chahiye to apna naam ya Gmail likho" />
+          </div>
+          <label class="fb-check-row">
+            <input type="checkbox" id="fb-include-errors" checked />
+            <span>Attach recent app error log (<span id="fb-error-count">0</span> captured)</span>
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="pill-btn" data-close="feedback-modal">Cancel</button>
+          <button type="button" class="btn-primary" id="btn-submit-feedback">Send Feedback</button>
         </div>
       </div>
     </div>

@@ -11,3 +11,11 @@ run_worker_first = ["/api/*"]
 # Optional: comma-separated allowed origins (leave empty to allow same-origin + local dev)
 # ALLOWED_ORIGINS = "https://jugaadlab-studio.kushwahashashank34.workers.dev,https://jugaadlab.pages.dev"
 DAILY_LIMIT_PER_IP = "60"
+
+# Optional: Enable Gmail / Google Login + Cloud History Sync + KV Feedback Storage
+# 1. Add env vars in Cloudflare Dashboard: GOOGLE_CLIENT_ID, SESSION_SECRET (encrypted)
+# 2. Optional feedback webhook: FEEDBACK_WEBHOOK_URL (Discord/Telegram/Apps Script)
+# 3. Bind a Cloudflare KV namespace named USER_DATA:
+# [[kv_namespaces]]
+# binding = "USER_DATA"
+# id = "YOUR_KV_NAMESPACE_ID"

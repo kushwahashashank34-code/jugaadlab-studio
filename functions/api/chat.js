@@ -104,7 +104,7 @@ async function fetchWithTimeout(url, options, timeoutMs = UPSTREAM_TIMEOUT_MS) {
   }
 }
 
-async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, history, userMessage, attachments = [], extraHeaders = {} }) {
+function buildOpenAIMessages({ systemPrompt, history, userMessage, attachments = [] }) {
   const textParts = [userMessage || "Analyze the attached file simply."];
   const imageParts = [];
   for (const att of attachments) {
@@ -122,37 +122,14 @@ async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, his
   const userContent = imageParts.length > 0
     ? [{ type: "text", text: textParts.join("\n") }, ...imageParts]
     : textParts.join("\n");
-  const messages = [
+  return [
     ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
     ...history,
     { role: "user", content: userContent },
   ];
-  const res = await fetchWithTimeout(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-      ...extraHeaders,
-    },
-    body: JSON.stringify({
-      model,
-      messages,
-      temperature: 0.4,
-      max_tokens: 2800,
-    }),
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(`HTTP ${res.status}: ${errText.slice(0, 180)}`);
-  }
-  const data = await res.json();
-  const text = data?.choices?.[0]?.message?.content || "";
-  if (!text) throw new Error("Empty model response");
-  return { text, model };
 }
 
-async function callGemini({ apiKey, model, systemPrompt, history, userMessage, attachments = [] }) {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+function buildGeminiBody({ systemPrompt, history, userMessage, attachments = [] }) {
   const userParts = [];
   let combinedText = userMessage || "Analyze the attached file simply.";
   for (const att of attachments) {
@@ -177,6 +154,88 @@ async function callGemini({ apiKey, model, systemPrompt, history, userMessage, a
   if (systemPrompt) {
     body.systemInstruction = { parts: [{ text: systemPrompt }] };
   }
+  return body;
+}
+
+async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, history, userMessage, attachments = [], extraHeaders = {} }) {
+  const messages = buildOpenAIMessages({ systemPrompt, history, userMessage, attachments });
+  const res = await fetchWithTimeout(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+      ...extraHeaders,
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      temperature: 0.4,
+      max_tokens: 2800,
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`HTTP ${res.status}: ${errText.slice(0, 180)}`);
+  }
+  const data = await res.json();
+  const text = data?.choices?.[0]?.message?.content || "";
+  if (!text) throw new Error("Empty model response");
+  return { text, model };
+}
+
+async function streamOpenAICompatible({ endpoint, apiKey, model, systemPrompt, history, userMessage, attachments = [], extraHeaders = {}, onDelta }) {
+  const messages = buildOpenAIMessages({ systemPrompt, history, userMessage, attachments });
+  const res = await fetchWithTimeout(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+      ...extraHeaders,
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      temperature: 0.4,
+      max_tokens: 2800,
+      stream: true,
+    }),
+  });
+  if (!res.ok || !res.body) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`HTTP ${res.status}: ${errText.slice(0, 180)}`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  let fullText = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const lines = buf.split("\n");
+    buf = lines.pop() || "";
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line.startsWith("data:")) continue;
+      const dataStr = line.slice(5).trim();
+      if (!dataStr || dataStr === "[DONE]") continue;
+      try {
+        const parsed = JSON.parse(dataStr);
+        const delta = parsed?.choices?.[0]?.delta?.content || "";
+        if (delta) {
+          fullText += delta;
+          onDelta(delta);
+        }
+      } catch {}
+    }
+  }
+  if (!fullText) throw new Error("Empty streamed response");
+  return { text: fullText, model };
+}
+
+async function callGemini({ apiKey, model, systemPrompt, history, userMessage, attachments = [] }) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const body = buildGeminiBody({ systemPrompt, history, userMessage, attachments });
   // Security: send key in header instead of URL query string
   const res = await fetchWithTimeout(endpoint, {
     method: "POST",
@@ -199,54 +258,92 @@ async function callGemini({ apiKey, model, systemPrompt, history, userMessage, a
   return { text, model };
 }
 
+async function streamGemini({ apiKey, model, systemPrompt, history, userMessage, attachments = [], onDelta }) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
+  const body = buildGeminiBody({ systemPrompt, history, userMessage, attachments });
+  const res = await fetchWithTimeout(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok || !res.body) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`HTTP ${res.status}: ${errText.slice(0, 180)}`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  let fullText = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const lines = buf.split("\n");
+    buf = lines.pop() || "";
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line.startsWith("data:")) continue;
+      const dataStr = line.slice(5).trim();
+      if (!dataStr) continue;
+      try {
+        const parsed = JSON.parse(dataStr);
+        const delta = (parsed?.candidates?.[0]?.content?.parts || [])
+          .map((p) => p?.text || "")
+          .join("");
+        if (delta) {
+          fullText += delta;
+          onDelta(delta);
+        }
+      } catch {}
+    }
+  }
+  if (!fullText) throw new Error("Empty streamed Gemini response");
+  return { text: fullText, model };
+}
+
 function buildProviderChain(env) {
   const chain = [];
   if (env.GROQ_API_KEY && String(env.GROQ_API_KEY).trim().length > 5) {
+    const apiKey = String(env.GROQ_API_KEY).trim();
+    const model = String(env.GROQ_MODEL || "llama-3.3-70b-versatile").trim();
+    const endpoint = "https://api.groq.com/openai/v1/chat/completions";
     chain.push({
       name: "groq",
-      run: (payload) =>
-        callOpenAICompatible({
-          ...payload,
-          endpoint: "https://api.groq.com/openai/v1/chat/completions",
-          apiKey: String(env.GROQ_API_KEY).trim(),
-          model: String(env.GROQ_MODEL || "llama-3.3-70b-versatile").trim(),
-        }),
+      run: (payload) => callOpenAICompatible({ ...payload, endpoint, apiKey, model }),
+      stream: (payload, onDelta) => streamOpenAICompatible({ ...payload, endpoint, apiKey, model, onDelta }),
     });
   }
   if (env.GEMINI_API_KEY && String(env.GEMINI_API_KEY).trim().length > 5) {
+    const apiKey = String(env.GEMINI_API_KEY).trim();
+    const model = String(env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
     chain.push({
       name: "gemini",
-      run: (payload) =>
-        callGemini({
-          ...payload,
-          apiKey: String(env.GEMINI_API_KEY).trim(),
-          model: String(env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim(),
-        }),
+      run: (payload) => callGemini({ ...payload, apiKey, model }),
+      stream: (payload, onDelta) => streamGemini({ ...payload, apiKey, model, onDelta }),
     });
   }
   if (env.OPENROUTER_API_KEY && String(env.OPENROUTER_API_KEY).trim().length > 5) {
+    const apiKey = String(env.OPENROUTER_API_KEY).trim();
+    const model = String(env.OPENROUTER_MODEL || "meta-llama/llama-3.3-70b-instruct:free").trim();
+    const endpoint = "https://openrouter.ai/api/v1/chat/completions";
+    const extraHeaders = { "X-Title": "JugaadLab Studio" };
     chain.push({
       name: "openrouter",
-      run: (payload) =>
-        callOpenAICompatible({
-          ...payload,
-          endpoint: "https://openrouter.ai/api/v1/chat/completions",
-          apiKey: String(env.OPENROUTER_API_KEY).trim(),
-          model: String(env.OPENROUTER_MODEL || "meta-llama/llama-3.3-70b-instruct:free").trim(),
-          extraHeaders: { "X-Title": "JugaadLab Studio" },
-        }),
+      run: (payload) => callOpenAICompatible({ ...payload, endpoint, apiKey, model, extraHeaders }),
+      stream: (payload, onDelta) => streamOpenAICompatible({ ...payload, endpoint, apiKey, model, extraHeaders, onDelta }),
     });
   }
   if (env.OPENAI_API_KEY && String(env.OPENAI_API_KEY).trim().length > 5) {
+    const apiKey = String(env.OPENAI_API_KEY).trim();
+    const model = String(env.OPENAI_MODEL || "gpt-4o-mini").trim();
+    const endpoint = "https://api.openai.com/v1/chat/completions";
     chain.push({
       name: "openai",
-      run: (payload) =>
-        callOpenAICompatible({
-          ...payload,
-          endpoint: "https://api.openai.com/v1/chat/completions",
-          apiKey: String(env.OPENAI_API_KEY).trim(),
-          model: String(env.OPENAI_MODEL || "gpt-4o-mini").trim(),
-        }),
+      run: (payload) => callOpenAICompatible({ ...payload, endpoint, apiKey, model }),
+      stream: (payload, onDelta) => streamOpenAICompatible({ ...payload, endpoint, apiKey, model, onDelta }),
     });
   }
   return chain;
@@ -321,6 +418,60 @@ export async function onRequestPost(context) {
 
   const systemPrompt = typeof body?.systemPrompt === "string" ? body.systemPrompt.slice(0, MAX_SYSTEM_CHARS) : "";
   const history = sanitizeHistory(body?.history);
+  const wantStream = Boolean(body?.stream);
+
+  if (wantStream) {
+    const encoder = new TextEncoder();
+    const sseHeaders = {
+      ...headers,
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "X-Accel-Buffering": "no",
+    };
+    const stream = new ReadableStream({
+      async start(controller) {
+        const sendEvent = (obj) => {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
+        };
+        const errors = [];
+        for (const provider of chain) {
+          let emittedAny = false;
+          try {
+            const result = await provider.stream(
+              { systemPrompt, history, userMessage, attachments },
+              (delta) => {
+                emittedAny = true;
+                sendEvent({ type: "delta", text: delta });
+              }
+            );
+            sendEvent({
+              type: "done",
+              provider: provider.name,
+              model: result.model,
+              remainingToday: quota.remainingToday,
+            });
+            controller.close();
+            return;
+          } catch (err) {
+            errors.push(`${provider.name}: ${err instanceof Error ? err.message : String(err)}`);
+            // If chunks were already streamed, stop cleanly rather than mixing two providers
+            if (emittedAny) {
+              sendEvent({ type: "error", error: "Stream interrupted.", details: errors.slice(0, 2) });
+              controller.close();
+              return;
+            }
+          }
+        }
+        sendEvent({
+          type: "error",
+          error: "All configured AI providers failed or timed out.",
+          code: "UPSTREAM_FAILED",
+          details: errors.slice(0, 3),
+        });
+        controller.close();
+      },
+    });
+    return new Response(stream, { status: 200, headers: sseHeaders });
+  }
 
   const errors = [];
   for (const provider of chain) {

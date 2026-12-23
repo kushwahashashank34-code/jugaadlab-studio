@@ -32,7 +32,7 @@ export function buildCorsHeaders(request, env = {}) {
   const headers = {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, X-Access-Code",
   };
   if (origin && allowed) {
@@ -54,6 +54,9 @@ export async function onRequestGet(context) {
   const { headers } = buildCorsHeaders(request, env);
   const providers = getConfiguredProviders(env);
   const requiresAccessCode = Boolean(env.ACCESS_CODE && String(env.ACCESS_CODE).trim().length > 0);
+  const googleClientId = env.GOOGLE_CLIENT_ID ? String(env.GOOGLE_CLIENT_ID).trim() : "";
+  const authConfigured = Boolean(googleClientId.length > 10 && env.SESSION_SECRET && String(env.SESSION_SECRET).trim().length >= 16);
+  const syncConfigured = Boolean(env.USER_DATA && typeof env.USER_DATA.get === "function");
 
   return new Response(
     JSON.stringify({
@@ -63,7 +66,12 @@ export async function onRequestGet(context) {
       primaryProvider: providers[0] || null,
       providers,
       requiresAccessCode,
-      version: "2.0.0",
+      streamingSupported: true,
+      feedbackEnabled: true,
+      authConfigured,
+      googleClientId: authConfigured ? googleClientId : null,
+      syncConfigured,
+      version: "2.2.0",
     }),
     { status: 200, headers }
   );

@@ -10,13 +10,33 @@ import { runOfflineMentor, buildCustomBlueprint, detectBlueprintId } from "./mat
 export async function probeCloudHealth() {
   // Skip probe when loaded from file:// or inline sandbox without origin
   if (typeof window === "undefined" || !/^https?:$/i.test(window.location.protocol)) {
-    return { reachable: false, configured: false, providers: [], requiresAccessCode: false };
+    return {
+      reachable: false,
+      configured: false,
+      providers: [],
+      requiresAccessCode: false,
+      streamingSupported: false,
+      authConfigured: false,
+      googleClientId: null,
+      syncConfigured: false,
+    };
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3500);
   try {
     const res = await fetch("/api/health", { method: "GET", signal: controller.signal, cache: "no-store" });
-    if (!res.ok) return { reachable: false, configured: false, providers: [], requiresAccessCode: false };
+    if (!res.ok) {
+      return {
+        reachable: false,
+        configured: false,
+        providers: [],
+        requiresAccessCode: false,
+        streamingSupported: false,
+        authConfigured: false,
+        googleClientId: null,
+        syncConfigured: false,
+      };
+    }
     const data = await res.json();
     return {
       reachable: true,
@@ -24,12 +44,35 @@ export async function probeCloudHealth() {
       providers: Array.isArray(data?.providers) ? data.providers : [],
       primaryProvider: data?.primaryProvider || null,
       requiresAccessCode: Boolean(data?.requiresAccessCode),
+      streamingSupported: Boolean(data?.streamingSupported),
+      authConfigured: Boolean(data?.authConfigured),
+      googleClientId: data?.googleClientId || null,
+      syncConfigured: Boolean(data?.syncConfigured),
     };
   } catch {
-    return { reachable: false, configured: false, providers: [], requiresAccessCode: false };
+    return {
+      reachable: false,
+      configured: false,
+      providers: [],
+      requiresAccessCode: false,
+      streamingSupported: false,
+      authConfigured: false,
+      googleClientId: null,
+      syncConfigured: false,
+    };
   } finally {
     clearTimeout(timer);
   }
+}
+
+export function stripHiddenBlueprint(rawText, hideCodeBlocks = false) {
+  let out = String(rawText || "");
+  out = out.replace(/```json\s*[\s\S]*?```/gi, "");
+  out = out.replace(/```json[\s\S]*$/i, "");
+  if (hideCodeBlocks) {
+    out = out.replace(/```(?!json)[a-zA-Z0-9_+-]*\n[\s\S]{180,}?```/g, "");
+  }
+  return out.trim();
 }
 
 function detectsCodeRequest(text) {
@@ -127,7 +170,7 @@ function hydrateAiBlueprint(candidate, fallbackBase) {
   };
 }
 
-export async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, attachments = [], ownedPartIds }) {
+export async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, attachments = [], ownedPartIds, onChunk = null }) {
   const useProxy = settings.mode === "auto" && cloudHealth?.configured;
   const useByok = settings.mode === "byok" && Boolean(settings.byokKey?.trim());
 
@@ -164,18 +207,60 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
     if (useProxy) {
       const headers = { "Content-Type": "application/json" };
       if (settings.accessCode?.trim()) headers["X-Access-Code"] = settings.accessCode.trim();
+      const wantStream = Boolean(onChunk && cloudHealth?.streamingSupported);
       const res = await fetch("/api/chat", {
         method: "POST",
         headers,
         signal: controller.signal,
-        body: JSON.stringify({ systemPrompt, history, userMessage: effectiveMessage, attachments: apiAttachments }),
+        body: JSON.stringify({
+          systemPrompt,
+          history,
+          userMessage: effectiveMessage,
+          attachments: apiAttachments,
+          stream: wantStream,
+        }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.error || `Cloud proxy HTTP ${res.status}`);
       }
-      const data = await res.json();
-      text = data.text || "";
+      const ctype = (res.headers.get("Content-Type") || "").toLowerCase();
+      if (wantStream && ctype.includes("text/event-stream") && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        let streamError = null;
+        const hideCode = !detectsCodeRequest(effectiveMessage);
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const events = buf.split("\n\n");
+          buf = events.pop() || "";
+          for (const block of events) {
+            const line = block.split("\n").find((l) => l.trim().startsWith("data:"));
+            if (!line) continue;
+            const jsonStr = line.trim().slice(5).trim();
+            if (!jsonStr) continue;
+            try {
+              const ev = JSON.parse(jsonStr);
+              if (ev.type === "delta" && ev.text) {
+                text += ev.text;
+                if (onChunk) {
+                  const visible = stripHiddenBlueprint(text, hideCode);
+                  if (visible) onChunk(visible);
+                }
+              } else if (ev.type === "error") {
+                streamError = ev.error || "Stream failed";
+              }
+            } catch {}
+          }
+        }
+        if (streamError && !text) throw new Error(streamError);
+      } else {
+        const data = await res.json();
+        text = data.text || "";
+      }
       label = "";
     } else if (settings.byokProvider === "gemini") {
       const model = (settings.byokModel || "gemini-3.5-flash-lite").trim();
