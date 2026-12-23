@@ -13,6 +13,17 @@ import { createSessionToken, getSessionUser, onRequestMe } from "../functions/ap
 import { onRequestGet as syncGet, onRequestPut as syncPut } from "../functions/api/sync.js";
 import { stripHiddenBlueprint } from "../js/engine/ai-client.js";
 import { mergeThreads } from "../js/engine/auth-sync.js";
+import {
+  extractSuggestions,
+  calcResistorValue,
+  calcBatteryRuntime,
+  buildEnclosureSvg,
+  convertBlueprintBoard,
+  explainCodeLine,
+  parseErrorOffline,
+  computeBadges,
+  getIndiaBuyLinks,
+} from "../js/engine/tools.js";
 
 let passed = 0;
 async function test(name, fn) {
@@ -276,6 +287,30 @@ await test("Google session cookie & /api/sync enforce auth and roundtrip KV data
   const getJson = await (await syncGet({ request: authReq("GET"), env })).json();
   assert.equal(getJson.data.threads[0].title, "Cloud Bot");
   assert.deepEqual(getJson.data.ownedPartIds, ["arduino-uno"]);
+});
+
+await test("extractSuggestions parses explicit suggestions block & fallback numbered bold list", () => {
+  const s1 = extractSuggestions('Pick one:\n```suggestions\n[{"title":"Solar Fan","sub":"₹350","prompt":"Make solar fan"}]\n```');
+  assert.equal(s1.suggestions.length, 1);
+  assert.equal(s1.suggestions[0].title, "Solar Fan");
+  assert.ok(!s1.cleanText.includes("```suggestions"));
+
+  const s2 = extractSuggestions("1. **Smart Fan** — Cooling\n2. **Gas Alarm** — Safety\n3. **Plant Bot** — Watering");
+  assert.equal(s2.suggestions.length, 3);
+  assert.equal(s2.suggestions[1].title, "Gas Alarm");
+});
+
+await test("Maker tools compute resistor value, battery runtime, enclosure SVG & board conversion", () => {
+  assert.equal(calcResistorValue("red", "red", "brown", "gold").formatted, "220 Ω");
+  assert.equal(calcResistorValue("brown", "black", "orange", "gold").formatted, "10 kΩ");
+  assert.ok(calcBatteryRuntime(2000, 250).hours > 5);
+  assert.ok(buildEnclosureSvg(12, 8, 5, "Box").includes("<svg"));
+  const esp = convertBlueprintBoard(BLUEPRINTS["plant-watering"], "esp32");
+  assert.equal(esp.logicVoltage, "3.3V");
+  assert.ok(explainCodeLine("pinMode(5, OUTPUT);", "hinglish").includes("OUTPUT"));
+  assert.ok(parseErrorOffline("error: expected ';' before '}'").includes("semicolon"));
+  assert.ok(getIndiaBuyLinks("HC-SR04").robu.includes("robu.in"));
+  assert.ok(computeBadges([{ blueprint: BLUEPRINTS["plant-watering"], checkedSteps: { 0: true }, messages: [{}] }]).unlockedCount >= 1);
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);

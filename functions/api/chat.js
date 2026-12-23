@@ -16,9 +16,9 @@ import { buildCorsHeaders } from "./health.js";
 // Lightweight per-isolate rate limiter (burst + daily bucket).
 // For multi-region strict quotas, bind Cloudflare KV or Turnstile.
 const rateBuckets = new Map();
-const MAX_HISTORY_MESSAGES = 10;
-const MAX_MESSAGE_CHARS = 4000;
-const MAX_SYSTEM_CHARS = 6000;
+const MAX_HISTORY_MESSAGES = 20;
+const MAX_MESSAGE_CHARS = 5000;
+const MAX_SYSTEM_CHARS = 7000;
 const MAX_ATTACHMENTS = 4;
 const MAX_ATTACHMENT_B64_CHARS = 5200000; // ~3.8 MB raw file
 const MAX_TEXT_ATTACHMENT_CHARS = 12000;
@@ -149,7 +149,7 @@ function buildGeminiBody({ systemPrompt, history, userMessage, attachments = [] 
   ];
   const body = {
     contents,
-    generationConfig: { temperature: 0.4, maxOutputTokens: 2800 },
+    generationConfig: { temperature: 0.55, maxOutputTokens: 4096 },
   };
   if (systemPrompt) {
     body.systemInstruction = { parts: [{ text: systemPrompt }] };
@@ -169,8 +169,8 @@ async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, his
     body: JSON.stringify({
       model,
       messages,
-      temperature: 0.4,
-      max_tokens: 2800,
+      temperature: 0.55,
+      max_tokens: 4096,
     }),
   });
   if (!res.ok) {
@@ -195,8 +195,8 @@ async function streamOpenAICompatible({ endpoint, apiKey, model, systemPrompt, h
     body: JSON.stringify({
       model,
       messages,
-      temperature: 0.4,
-      max_tokens: 2800,
+      temperature: 0.55,
+      max_tokens: 4096,
       stream: true,
     }),
   });

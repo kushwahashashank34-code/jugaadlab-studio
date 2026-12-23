@@ -628,6 +628,106 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 .fb-type.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 700; }
 .fb-check-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); cursor: pointer; }
 
+/* Interactive Suggestion Cards inside chat */
+.suggestion-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.suggestion-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  text-align: left; padding: 11px 13px; border-radius: 12px;
+  border: 1px solid var(--border-strong); background: var(--surface);
+  cursor: pointer; transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.suggestion-card:hover {
+  border-color: var(--accent); background: var(--accent-soft);
+  transform: translateY(-1px); box-shadow: 0 4px 12px rgba(37, 99, 235, 0.12);
+}
+.suggestion-title { font-size: 13px; font-weight: 700; color: var(--text); display: flex; justify-content: space-between; width: 100%; gap: 6px; }
+.suggestion-sub { font-size: 11.5px; color: var(--text-muted); line-height: 1.35; }
+.suggestion-arrow { color: var(--accent); font-weight: 800; flex-shrink: 0; }
+
+/* Message micro-actions (Listen, Retry, Pin, Rate, Edit) */
+.msg-actions { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 4px; opacity: 0.8; }
+.msg-actions:hover { opacity: 1; }
+.msg-act-btn {
+  border: 1px solid transparent; background: transparent; color: var(--text-soft);
+  font-size: 11.5px; padding: 2px 7px; border-radius: 7px; cursor: pointer;
+}
+.msg-act-btn:hover { background: var(--surface-2); border-color: var(--border); color: var(--text); }
+.msg-act-btn.active { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+
+/* Pinned bar in sidebar */
+.pinned-bar {
+  margin: 0 12px 6px; padding: 8px 10px; border-radius: 10px;
+  background: var(--accent-soft); border: 1px solid var(--accent);
+  font-size: 11.5px; color: var(--text);
+}
+.pinned-item { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 0; cursor: pointer; }
+.pinned-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Composer Depth pill + Stop button + Slash menu */
+.depth-pill {
+  height: 26px; padding: 0 8px; border-radius: 99px; border: 1px solid var(--border-strong);
+  background: var(--surface-2); color: var(--text-muted); font-size: 11px; font-weight: 700;
+  cursor: pointer; flex-shrink: 0; align-self: center;
+}
+.depth-pill:hover { border-color: var(--accent); color: var(--accent); }
+.stop-btn { background: #ef4444 !important; color: #fff !important; font-size: 13px; }
+.slash-menu {
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 12px;
+  box-shadow: var(--shadow-md); max-height: 220px; overflow-y: auto; margin-bottom: 6px; padding: 4px;
+}
+.slash-item {
+  width: 100%; display: flex; align-items: center; gap: 9px; text-align: left;
+  padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; font-size: 12.5px;
+}
+.slash-item:hover { background: var(--accent-soft); }
+.slash-cmd { font-family: var(--font-mono); font-weight: 700; color: var(--accent); font-size: 12px; }
+.slash-desc { color: var(--text-soft); font-size: 11.5px; margin-left: auto; }
+
+/* Maker Tools Grid */
+.tools-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 9px; }
+.tool-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  padding: 12px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); text-align: left; cursor: pointer;
+  transition: border-color 0.14s ease, transform 0.14s ease;
+}
+.tool-card:hover { border-color: var(--accent); background: var(--accent-soft); transform: translateY(-1px); }
+.tool-card.unlocked { border-color: var(--emerald); background: var(--emerald-soft); }
+.tool-card.locked { opacity: 0.6; }
+.tool-icon { font-size: 20px; }
+.tool-name { font-size: 12.5px; font-weight: 700; }
+.tool-sub { font-size: 11px; color: var(--text-muted); }
+
+/* Workbench upgrades: Wire step card, Buy links, Burn guard, Interactive code lines */
+.wire-step-card {
+  border: 2px solid var(--accent); background: var(--accent-soft);
+  border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.buy-links { display: flex; gap: 5px; margin-top: 4px; flex-wrap: wrap; }
+.buy-link {
+  font-size: 10px; font-weight: 700; text-decoration: none;
+  padding: 2px 6px; border-radius: 6px; border: 1px solid var(--border-strong);
+  color: var(--accent); background: var(--surface);
+}
+.buy-link:hover { background: var(--accent); color: #fff; }
+.burn-guard {
+  border: 2px solid #f43f5e; background: rgba(244, 63, 94, 0.1);
+  border-radius: 12px; padding: 10px 12px; animation: jlPulseWarn 1.8s ease-in-out infinite;
+}
+@keyframes jlPulseWarn { 0%,100% { border-color: #f43f5e; } 50% { border-color: #fda4af; } }
+.code-line-interactive { display: block; padding: 0 4px; border-radius: 4px; cursor: pointer; }
+.code-line-interactive:hover { background: rgba(59, 130, 246, 0.25); }
+.code-explain-box {
+  padding: 9px 11px; border-radius: 9px; background: var(--accent-soft);
+  border-left: 3px solid var(--accent); font-size: 12px; margin-top: 6px;
+}
+@media (max-width: 560px) { .hide-xs { display: none; } .slash-desc { display: none; } }
+
 /* Toast */
 .toast {
   position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);

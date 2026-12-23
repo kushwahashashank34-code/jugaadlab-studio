@@ -22,6 +22,16 @@ import {
 } from "./engine/exporter.js";
 import { probeCloudHealth, sendMentorMessage } from "./engine/ai-client.js";
 import {
+  SLASH_COMMANDS,
+  getIndiaBuyLinks,
+  convertBlueprintBoard,
+  explainCodeLine,
+  downloadCodeFile,
+  openExhibitionPoster,
+  downloadWordReport,
+} from "./engine/tools.js";
+import { renderToolsModal, bindToolsModalEvents } from "./ui/tools-modal.js";
+import {
   fetchAuthState,
   signInWithGoogleCredential,
   signOutGoogle,
@@ -71,7 +81,7 @@ const state = {
     return [...DEFAULT_OWNED_PARTS];
   })(),
   prefs: (() => {
-    const base = { language: "hinglish", theme: "light", mode: "auto", byokProvider: "groq", byokModel: "" };
+    const base = { language: "hinglish", depth: "smart", theme: "light", mode: "auto", byokProvider: "groq", byokModel: "" };
     try {
       const saved = JSON.parse(safeGet(localStorage, KEYS.prefs) || "null");
       if (saved) return { ...base, ...saved };
@@ -97,6 +107,14 @@ const state = {
   deferredInstallPrompt: null,
   fbType: "bug",
   errorLog: [],
+  activeTool: null,
+  streamAbort: null,
+  budgetLimit: 2000,
+  wireStepIdx: -1,
+  calLow: null,
+  calHigh: null,
+  explainedLine: "",
+  speakingMsgId: null,
   workbenchOpen: false,
   activeTab: "parts",
   settingsTab: "general",
@@ -338,7 +356,63 @@ async function copyText(text, okMsg = "Copied to clipboard!") {
 function applyTheme() {
   document.documentElement.setAttribute("data-theme", state.prefs.theme);
   $("btn-theme-toggle").textContent = state.prefs.theme === "dark" ? "☀️" : "🌙";
-  $("lang-label").textContent = state.prefs.language === "hinglish" ? "Hinglish" : "English";
+  const langMap = { hinglish: "Hinglish", english: "English", hindi: "हिंदी" };
+  $("lang-label").textContent = langMap[state.prefs.language] || "Hinglish";
+  const depthMap = { quick: "Quick", smart: "Smart", detailed: "Full" };
+  const depthBtn = $("btn-depth-toggle");
+  if (depthBtn) depthBtn.textContent = depthMap[state.prefs.depth || "smart"] || "Smart";
+}
+
+function renderPinnedBar() {
+  const bar = $("pinned-bar");
+  if (!bar) return;
+  const thread = getActiveThread();
+  const pinned = (thread.messages || []).filter((m) => m.pinned);
+  if (!pinned.length) { bar.classList.add("hidden"); bar.innerHTML = ""; return; }
+  bar.classList.remove("hidden");
+  bar.innerHTML = `<div style="font-weight:700;margin-bottom:4px">📌 Pinned (${pinned.length})</div>` +
+    pinned.slice(0, 3).map((m) => `<div class="pinned-item" data-jump-pin="${escapeHtml(m.id)}"><span>${escapeHtml((m.content || "").replace(/[#*`]/g, "").slice(0, 36))}…</span><span style="opacity:.6">↗</span></div>`).join("");
+}
+
+function speakText(msgId, text) {
+  if (!("speechSynthesis" in window)) return showToast("Voice read-aloud is browser me available nahi hai.");
+  if (state.speakingMsgId === msgId) {
+    window.speechSynthesis.cancel();
+    state.speakingMsgId = null;
+    renderChat();
+    return;
+  }
+  window.speechSynthesis.cancel();
+  const clean = String(text || "").replace(/```[\s\S]*?```/g, " (code block) ").replace(/[#*_>`]/g, "").slice(0, 1200);
+  const utter = new SpeechSynthesisUtterance(clean);
+  utter.lang = state.prefs.language === "hindi" ? "hi-IN" : "en-IN";
+  utter.rate = 1.0;
+  utter.onend = () => { state.speakingMsgId = null; renderChat(); };
+  state.speakingMsgId = msgId;
+  window.speechSynthesis.speak(utter);
+  renderChat();
+}
+
+function refreshToolsModal() {
+  renderToolsModal(state, state.activeTool, {
+    onSelectProject: (bpId) => {
+      if (!BLUEPRINTS[bpId]) return;
+      const bp = cloneBlueprint(BLUEPRINTS[bpId]);
+      const t = newThread(bp.title);
+      t.blueprint = bp;
+      t.messages.push({ id: `m_${Date.now()}`, role: "assistant", content: `Loaded **${bp.title}** from your Lab Kit! Explore **Parts**, **Diagram**, **Live Sim**, **Safety**, **Code**, or **Viva**.`, timestamp: Date.now() });
+      state.threads.unshift(t);
+      state.activeThreadId = t.id;
+      state.workbenchOpen = true;
+      state.wireStepIdx = -1;
+      syncSimToBlueprint(bp);
+      persist();
+      renderAll();
+    },
+    onPromptSend: (p) => handleSend(p),
+    onToast: showToast,
+    onUpdate: refreshToolsModal,
+  });
 }
 
 function renderStatusPill() {
@@ -413,11 +487,21 @@ function renderChat() {
                 )
                 .join("")}</div>`
             : "";
-          return `<div class="msg-row user"><div class="msg-col"><div class="msg-bubble">${attHtml}${m.content ? escapeHtml(m.content) : ""}</div></div></div>`;
+          return `<div class="msg-row user" id="msg-${escapeHtml(m.id)}"><div class="msg-col"><div class="msg-bubble">${attHtml}${m.content ? escapeHtml(m.content) : ""}</div><div class="msg-actions" style="justify-content:flex-end"><button type="button" class="msg-act-btn" data-edit-msg="${escapeHtml(m.id)}" title="Edit & resend">✏️ Edit</button></div></div></div>`;
         }
         const isLast = idx === thread.messages.length - 1;
+        const suggHtml = Array.isArray(m.suggestions) && m.suggestions.length
+          ? `<div class="suggestion-grid">${m.suggestions
+              .map(
+                (s) => `<button type="button" class="suggestion-card" data-starter="${escapeHtml(s.prompt)}">
+                  <span class="suggestion-title"><span>${escapeHtml(s.title)}</span><span class="suggestion-arrow">→</span></span>
+                  ${s.sub ? `<span class="suggestion-sub">${escapeHtml(s.sub)}</span>` : ""}
+                </button>`
+              )
+              .join("")}</div>`
+          : "";
         const actions =
-          isLast && thread.blueprint
+          isLast && thread.blueprint && !suggHtml
             ? `<div class="reply-actions">
                 <button type="button" class="action-pill primary" data-open-tab="parts">Parts &amp; ₹ BOM</button>
                 <button type="button" class="action-pill" data-open-tab="diagram">Diagram</button>
@@ -428,10 +512,18 @@ function renderChat() {
                 <button type="button" class="action-pill" data-pdf="1">PDF</button>
               </div>`
             : "";
-        return `<div class="msg-row assistant">
+        const microBar = `<div class="msg-actions">
+          <button type="button" class="msg-act-btn ${state.speakingMsgId === m.id ? "active" : ""}" data-speak-msg="${escapeHtml(m.id)}" title="Listen">${state.speakingMsgId === m.id ? "⏹ Stop" : "🔊 Listen"}</button>
+          <button type="button" class="msg-act-btn" data-regen-msg="${escapeHtml(m.id)}" title="Regenerate answer">🔄 Retry</button>
+          <button type="button" class="msg-act-btn ${m.pinned ? "active" : ""}" data-pin-msg="${escapeHtml(m.id)}" title="Pin message">${m.pinned ? "📌 Pinned" : "📌 Pin"}</button>
+          <button type="button" class="msg-act-btn ${m.rating === "up" ? "active" : ""}" data-rate-msg="${escapeHtml(m.id)}" data-rate="up" title="Helpful">👍</button>
+          <button type="button" class="msg-act-btn ${m.rating === "down" ? "active" : ""}" data-rate-msg="${escapeHtml(m.id)}" data-rate="down" title="Needs improvement">👎</button>
+        </div>`;
+        return `<div class="msg-row assistant" id="msg-${escapeHtml(m.id)}">
           <div class="msg-avatar" aria-hidden="true">⚡</div>
           <div class="msg-col">
-            <div class="msg-bubble">${renderMarkdown(m.content)}</div>
+            <div class="msg-bubble">${renderMarkdown(m.content)}${suggHtml}</div>
+            ${microBar}
             ${actions}
             ${m.modeLabel ? `<div class="msg-meta">${escapeHtml(m.modeLabel)}</div>` : ""}
           </div>
@@ -522,28 +614,51 @@ function renderWorkbench() {
 
   if (state.activeTab === "parts") {
     const bom = calculateBom(bp, state.ownedPartIds);
+    const overBudget = bom.missingToBuyInr > state.budgetLimit;
     body.innerHTML = `
       <div class="bom-stats">
         <div class="stat-box"><div class="stat-val">₹${bom.totalCoreInr}</div><div class="stat-lbl">Core Total</div></div>
         <div class="stat-box"><div class="stat-val emerald">₹${bom.ownedSavingsInr}</div><div class="stat-lbl">You Save</div></div>
         <div class="stat-box"><div class="stat-val rose">₹${bom.missingToBuyInr}</div><div class="stat-lbl">To Buy (${bom.missingCount})</div></div>
       </div>
-      <div style="display:flex;gap:8px">
-        <button type="button" class="pill-btn flex-1" id="btn-copy-shoplist">📋 Copy WhatsApp Shop List</button>
-        <button type="button" class="pill-btn" id="btn-wb-kit">Edit My Kit</button>
+      <div class="card" style="padding:10px 12px">
+        <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:4px">
+          <span>💸 My Budget Slider</span>
+          <span style="color:${overBudget ? "#f43f5e" : "var(--emerald)"}">₹${state.budgetLimit} ${overBudget ? "(Over!)" : "(Fits ✓)"}</span>
+        </div>
+        <input type="range" class="sim-slider" id="wb-budget-slider" min="200" max="2500" step="50" value="${state.budgetLimit}" />
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+          <span style="font-size:11px;color:var(--text-soft);margin:auto 0">Switch Board:</span>
+          <button type="button" class="pill-btn" data-convert-mcu="arduino-uno">Arduino</button>
+          <button type="button" class="pill-btn" data-convert-mcu="esp32">ESP32</button>
+          <button type="button" class="pill-btn" data-convert-mcu="raspberry-pi">Pi Pico</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="pill-btn flex-1" id="btn-copy-shoplist">📋 WhatsApp Shop List</button>
+        <button type="button" class="pill-btn" id="btn-wb-kit">Edit Kit</button>
       </div>
       <div class="card">
-        <div class="card-title"><span>Bill of Materials</span><span class="badge blue">${bom.rows.length} items</span></div>
+        <div class="card-title"><span>Bill of Materials &amp; India Buy Links</span><span class="badge blue">${bom.rows.length} items</span></div>
         ${bom.rows
-          .map(
-            (r) => `<div class="part-row">
-              <div><div class="part-name">${escapeHtml(r.name)} ×${escapeHtml(r.qty)}</div><div class="part-purpose">${escapeHtml(r.purpose)}</div></div>
+          .map((r) => {
+            const links = getIndiaBuyLinks(r.name);
+            return `<div class="part-row">
+              <div style="min-width:0">
+                <div class="part-name">${escapeHtml(r.name)} ×${escapeHtml(r.qty)}</div>
+                <div class="part-purpose">${escapeHtml(r.purpose)}</div>
+                <div class="buy-links">
+                  <a class="buy-link" href="${links.robu}" target="_blank" rel="noopener">Robu ↗</a>
+                  <a class="buy-link" href="${links.amazon}" target="_blank" rel="noopener">Amazon ↗</a>
+                  <a class="buy-link" href="${links.flipkart}" target="_blank" rel="noopener">Flipkart ↗</a>
+                </div>
+              </div>
               <div class="part-right">
                 <span class="badge ${r.category === "addon" ? "blue" : r.owned ? "ok" : "miss"}">${r.category === "addon" ? "ADD-ON" : r.owned ? "OWNED" : "MISSING"}</span>
                 <span class="part-cost">₹${r.costInr}</span>
               </div>
-            </div>`
-          )
+            </div>`;
+          })
           .join("")}
       </div>
       <div class="card success">
@@ -560,22 +675,39 @@ function renderWorkbench() {
   }
 
   if (state.activeTab === "diagram") {
-    const svg = buildSchematicSvg(bp, state.highlightModId);
+    const wires = bp.wiring || [];
+    const stepOn = state.wireStepIdx >= 0 && state.wireStepIdx < wires.length;
+    const activeWire = stepOn ? wires[state.wireStepIdx] : null;
+    const hlId = activeWire ? (activeWire.from || state.highlightModId) : state.highlightModId;
+    const svg = buildSchematicSvg(bp, hlId);
     body.innerHTML = `
       <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="pill-btn accent" id="btn-wire-step-toggle">${stepOn ? "Exit Step Mode" : "🪜 Step-by-Step Wire Mode"}</button>
         <button type="button" class="pill-btn" id="btn-dl-svg">⬇ SVG</button>
         <button type="button" class="pill-btn" id="btn-dl-png">⬇ 2× PNG</button>
-        ${state.highlightModId ? `<button type="button" class="pill-btn accent" id="btn-clear-hl">Reset Highlight</button>` : `<span class="muted-note" style="margin:auto 0;font-size:11.5px">Auto-layout · Zero overlap</span>`}
+        ${state.highlightModId && !stepOn ? `<button type="button" class="pill-btn" id="btn-clear-hl">Reset</button>` : ""}
       </div>
+      ${stepOn ? `<div class="wire-step-card">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong>Wire Step ${state.wireStepIdx + 1} of ${wires.length}</strong>
+          <span class="wire-dot" style="background:${WIRE_COLORS[activeWire.color] || "#2563eb"}"></span>
+        </div>
+        <div style="font-size:13.5px">Connect <strong>${escapeHtml(activeWire.color)}</strong> wire: <code>${escapeHtml(activeWire.fromPin)}</code> → <code>${escapeHtml(activeWire.toPin)}</code></div>
+        ${activeWire.note ? `<div class="muted-note" style="margin:0;font-size:11.5px">Tip: ${escapeHtml(activeWire.note)}</div>` : ""}
+        <div style="display:flex;gap:8px">
+          <button type="button" class="pill-btn" id="btn-wire-prev" ${state.wireStepIdx === 0 ? "disabled" : ""}>← Prev</button>
+          <button type="button" class="btn-primary" id="btn-wire-next">${state.wireStepIdx === wires.length - 1 ? "Done ✓" : "Next Wire →"}</button>
+        </div>
+      </div>` : ""}
       <div class="diagram-box" id="diagram-box">${svg}</div>
       <div class="card">
         <div class="card-title">Pin-to-Pin Wiring Table</div>
         <table class="wire-table">
           <thead><tr><th>From</th><th>To</th><th>Wire</th><th>Note</th></tr></thead>
           <tbody>
-            ${(bp.wiring || [])
+            ${wires
               .map(
-                (w) => `<tr>
+                (w, i) => `<tr style="${stepOn && i === state.wireStepIdx ? "background:var(--accent-soft);font-weight:700" : ""}">
                   <td><code>${escapeHtml(w.fromPin)}</code></td>
                   <td><code>${escapeHtml(w.toPin)}</code></td>
                   <td><span class="wire-dot" style="background:${WIRE_COLORS[w.color] || "#2563eb"}"></span>${escapeHtml(w.color)}</td>
@@ -616,6 +748,14 @@ function renderWorkbench() {
         <div class="card-title"><span>Live Serial Plotter</span><button type="button" class="pill-btn" id="btn-sim-spike">Simulate Spike</button></div>
         <canvas id="sim-canvas" class="sim-canvas"></canvas>
       </div>
+      <div class="card">
+        <div class="card-title"><span>🔧 Sensor Calibration Helper</span></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+          <button type="button" class="pill-btn" id="btn-cal-low">Set LOW/Dry (${state.calLow ?? "—"})</button>
+          <button type="button" class="pill-btn" id="btn-cal-high">Set HIGH/Wet (${state.calHigh ?? "—"})</button>
+        </div>
+        ${state.calLow !== null && state.calHigh !== null ? `<div class="code-explain-box"><code>const int THRESHOLD = ${Math.round((state.calLow + state.calHigh) / 2)};</code> — paste this exact number in your code!</div>` : `<div class="muted-note" style="margin:0;font-size:11.5px">Slider ko dry/normal par rakh ke LOW aur wet/alert par rakh ke HIGH dabao.</div>`}
+      </div>
       <div class="serial-log" id="serial-log">${state.sim.logs.slice(-6).map((l) => escapeHtml(l)).join("<br/>")}</div>`;
     drawOscilloscope($("sim-canvas"), state.sim.samples, sim);
     return;
@@ -624,7 +764,9 @@ function renderWorkbench() {
   if (state.activeTab === "safety") {
     const audit = analyzeCircuitSafety(bp);
     const ringColor = audit.score >= 85 ? "#10b981" : audit.score >= 65 ? "#f59e0b" : "#f43f5e";
+    const criticalErrors = audit.issues.filter((i) => i.level === "error");
     body.innerHTML = `
+      ${criticalErrors.length ? `<div class="burn-guard"><strong>🔥 BURN RISK PIN GUARD (${criticalErrors.length} Critical Issue)</strong><div style="font-size:12px;margin-top:3px">Power ON karne se pehle neeche diye red errors zaroor fix karo warna board/sensor jal sakta hai!</div></div>` : ""}
       <div class="card">
         <div class="score-hero">
           <div class="score-ring" style="background:conic-gradient(${ringColor} ${audit.score * 3.6}deg, var(--border) 0deg)">
@@ -655,10 +797,21 @@ function renderWorkbench() {
     const doneMap = thread.checkedSteps || {};
     const doneCount = steps.filter((_, i) => doneMap[i]).length;
     const pct = steps.length ? Math.round((doneCount / steps.length) * 100) : 0;
+    const codeLines = String(bp.code || "").split("\n");
     body.innerHTML = `
       <div class="md-code-wrap" style="margin:0">
-        <div class="md-code-head"><span>${escapeHtml((bp.codeLanguage || "cpp").toUpperCase())} — Verified Non-Blocking Code</span><button type="button" class="md-copy-btn" id="btn-copy-bp-code">Copy</button></div>
-        <pre class="md-pre"><code>${escapeHtml(bp.code || "")}</code></pre>
+        <div class="md-code-head">
+          <span>${escapeHtml((bp.codeLanguage || "cpp").toUpperCase())} — Tap any line to learn!</span>
+          <div style="display:flex;gap:5px">
+            <button type="button" class="md-copy-btn" id="btn-dl-code-file">⬇ File</button>
+            <button type="button" class="md-copy-btn" id="btn-copy-bp-code">Copy</button>
+          </div>
+        </div>
+        <pre class="md-pre"><code>${codeLines.map((ln, idx) => `<span class="code-line-interactive" data-explain-line="${idx}">${escapeHtml(ln || " ")}</span>`).join("")}</code></pre>
+      </div>
+      ${state.explainedLine ? `<div class="code-explain-box"><strong>Line Meaning:</strong> ${escapeHtml(state.explainedLine)}</div>` : ""}
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="pill-btn" id="btn-open-err-fixer">🐞 Paste Error to Fix</button>
       </div>
       <div class="card">
         <div class="card-title"><span>Interactive Build Checklist</span><span class="badge ok">${doneCount}/${steps.length} (${pct}%)</span></div>
@@ -687,6 +840,12 @@ function renderWorkbench() {
 
   if (state.activeTab === "brief") {
     body.innerHTML = `
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="pill-btn accent" id="btn-wb-viva-judge">🎤 Live Viva Judge</button>
+        <button type="button" class="pill-btn" id="btn-wb-poster">🖼️ A3 Poster</button>
+        <button type="button" class="pill-btn" id="btn-wb-word">📝 Word Report</button>
+        <button type="button" class="pill-btn" id="btn-wb-speech">🗣️ 1-Min Speech</button>
+      </div>
       <div class="card"><div class="card-title">30-Second Judge Pitch</div><p class="muted-note" style="margin:0">${escapeHtml(bp.projectBrief)}</p></div>
       <div class="card"><div class="card-title">Data Storage Architecture</div><p class="muted-note" style="margin:0">${escapeHtml(bp.dataStorage)}</p></div>
       <div class="card"><div class="card-title">Real-Life Impact</div><ul class="list-clean">${(bp.realLifeUses || []).map((u) => `<li>${escapeHtml(u)}</li>`).join("")}</ul></div>
@@ -720,6 +879,15 @@ function renderSettingsModal() {
         <select id="pref-lang" class="field-select">
           <option value="hinglish" ${state.prefs.language === "hinglish" ? "selected" : ""}>Hinglish (Friendly Hindi + English)</option>
           <option value="english" ${state.prefs.language === "english" ? "selected" : ""}>English (Crisp &amp; Technical)</option>
+          <option value="hindi" ${state.prefs.language === "hindi" ? "selected" : ""}>हिंदी (Pure Devanagari Hindi)</option>
+        </select>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="pref-depth">Answer Detail Level</label>
+        <select id="pref-depth" class="field-select">
+          <option value="quick" ${state.prefs.depth === "quick" ? "selected" : ""}>Quick (Short &amp; crisp bullets)</option>
+          <option value="smart" ${(state.prefs.depth || "smart") === "smart" ? "selected" : ""}>Smart (Satisfying, complete &amp; balanced)</option>
+          <option value="detailed" ${state.prefs.depth === "detailed" ? "selected" : ""}>Full Detail (Deep masterclass explanation)</option>
         </select>
       </div>
       <div class="field-group">
@@ -868,6 +1036,7 @@ function renderAll() {
   applyTheme();
   renderStatusPill();
   renderAccountSlot();
+  renderPinnedBar();
   renderThreads();
   renderChat();
   renderWorkbench();
@@ -898,6 +1067,9 @@ async function handleSend(overrideText = null) {
     $("btn-send").disabled = true;
   }
   state.busy = true;
+  state.streamAbort = new AbortController();
+  $("btn-stop")?.classList.remove("hidden");
+  $("btn-send")?.classList.add("hidden");
   persist();
   renderAll();
 
@@ -908,6 +1080,7 @@ async function handleSend(overrideText = null) {
     userMessage: text,
     attachments,
     ownedPartIds: state.ownedPartIds,
+    signal: state.streamAbort.signal,
     onChunk: (partial) => {
       const bubble = $("live-stream-bubble");
       if (bubble) {
@@ -923,6 +1096,7 @@ async function handleSend(overrideText = null) {
     id: `m_${Date.now()}_a`,
     role: "assistant",
     content: res.reply,
+    suggestions: Array.isArray(res.suggestions) && res.suggestions.length ? res.suggestions : undefined,
     modeLabel: res.modeLabel,
     timestamp: Date.now(),
   });
@@ -933,10 +1107,14 @@ async function handleSend(overrideText = null) {
       thread.title = res.blueprint.title;
       syncSimToBlueprint(res.blueprint);
       state.highlightModId = null;
+      state.wireStepIdx = -1;
     }
   }
   thread.updatedAt = Date.now();
   state.busy = false;
+  state.streamAbort = null;
+  $("btn-stop")?.classList.add("hidden");
+  $("btn-send")?.classList.remove("hidden");
   persist();
   renderAll();
 }
@@ -965,10 +1143,60 @@ function initVoiceInput() {
 
 function bindEvents() {
   const input = $("composer-input");
+  const slashMenu = $("slash-menu");
+  const renderSlashMenu = (val) => {
+    if (!slashMenu) return;
+    if (!val.startsWith("/") || val.includes(" ")) {
+      slashMenu.classList.add("hidden");
+      return;
+    }
+    const q = val.toLowerCase();
+    const list = SLASH_COMMANDS.filter((c) => c.cmd.startsWith(q) || c.label.toLowerCase().includes(q.slice(1)));
+    if (!list.length) { slashMenu.classList.add("hidden"); return; }
+    slashMenu.classList.remove("hidden");
+    slashMenu.innerHTML = list.map((c) => `<button type="button" class="slash-item" data-slash-cmd="${escapeHtml(c.cmd)}"><span>${c.icon}</span><span class="slash-cmd">${c.cmd}</span><span>${escapeHtml(c.label)}</span><span class="slash-desc">${escapeHtml(c.desc)}</span></button>`).join("");
+  };
   input.addEventListener("input", () => {
     input.style.height = "auto";
     input.style.height = `${Math.min(120, input.scrollHeight)}px`;
+    renderSlashMenu(input.value.trim());
     updateSendButton();
+  });
+  slashMenu?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-slash-cmd]");
+    if (!btn) return;
+    const item = SLASH_COMMANDS.find((c) => c.cmd === btn.dataset.slashCmd);
+    slashMenu.classList.add("hidden");
+    input.value = "";
+    input.style.height = "auto";
+    updateSendButton();
+    if (item?.tool) {
+      state.activeTool = item.tool;
+      refreshToolsModal();
+      $("tools-modal").classList.remove("hidden");
+    } else if (item?.prompt) {
+      handleSend(item.prompt);
+    }
+  });
+  $("btn-stop")?.addEventListener("click", () => {
+    if (state.streamAbort) state.streamAbort.abort();
+  });
+  $("btn-depth-toggle")?.addEventListener("click", () => {
+    const order = ["quick", "smart", "detailed"];
+    const next = order[(order.indexOf(state.prefs.depth || "smart") + 1) % order.length];
+    state.prefs.depth = next;
+    persist();
+    applyTheme();
+    showToast(`Answer depth: ${next === "quick" ? "Quick" : next === "detailed" ? "Full Detail" : "Smart"}`);
+  });
+  $("btn-open-tools")?.addEventListener("click", () => {
+    state.activeTool = null;
+    refreshToolsModal();
+    $("tools-modal").classList.remove("hidden");
+  });
+  $("pinned-bar")?.addEventListener("click", (e) => {
+    const row = e.target.closest("[data-jump-pin]");
+    if (row) document.getElementById(`msg-${row.dataset.jumpPin}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
   });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -1060,7 +1288,8 @@ function bindEvents() {
 
   // Topbar controls
   $("btn-lang-toggle").addEventListener("click", () => {
-    state.prefs.language = state.prefs.language === "hinglish" ? "english" : "hinglish";
+    const order = ["hinglish", "english", "hindi"];
+    state.prefs.language = order[(order.indexOf(state.prefs.language) + 1) % order.length];
     persist();
     renderAll();
   });
@@ -1114,6 +1343,55 @@ function bindEvents() {
   $("chat-inner").addEventListener("click", (e) => {
     const starter = e.target.closest("[data-starter]");
     if (starter) return handleSend(starter.dataset.starter);
+    const speakBtn = e.target.closest("[data-speak-msg]");
+    if (speakBtn) {
+      const m = getActiveThread().messages.find((x) => x.id === speakBtn.dataset.speakMsg);
+      if (m) speakText(m.id, m.content);
+      return;
+    }
+    const pinBtn = e.target.closest("[data-pin-msg]");
+    if (pinBtn) {
+      const m = getActiveThread().messages.find((x) => x.id === pinBtn.dataset.pinMsg);
+      if (m) { m.pinned = !m.pinned; persist(); renderPinnedBar(); renderChat(); showToast(m.pinned ? "Message pinned! 📌" : "Unpinned."); }
+      return;
+    }
+    const rateBtn = e.target.closest("[data-rate-msg]");
+    if (rateBtn) {
+      const m = getActiveThread().messages.find((x) => x.id === rateBtn.dataset.rateMsg);
+      if (m) {
+        m.rating = rateBtn.dataset.rate;
+        persist();
+        renderChat();
+        showToast(m.rating === "up" ? "Thanks! Glad it helped 👍" : "Noted! I'll keep improving.");
+        fetch("/api/feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: m.rating === "up" ? "praise" : "bug", message: `Answer rating (${m.rating}): ${(m.content || "").slice(0, 120)}` }),
+        }).catch(() => {});
+      }
+      return;
+    }
+    const regenBtn = e.target.closest("[data-regen-msg]");
+    if (regenBtn && !state.busy) {
+      const thread = getActiveThread();
+      const idx = thread.messages.findIndex((x) => x.id === regenBtn.dataset.regenMsg);
+      if (idx > 0) {
+        const prevUser = [...thread.messages.slice(0, idx)].reverse().find((x) => x.role === "user");
+        if (prevUser?.content) handleSend(`Isko doosre, aur bhi clear tareeke se samjhao: ${prevUser.content}`);
+      }
+      return;
+    }
+    const editBtn = e.target.closest("[data-edit-msg]");
+    if (editBtn) {
+      const m = getActiveThread().messages.find((x) => x.id === editBtn.dataset.editMsg);
+      if (m?.content) {
+        $("composer-input").value = m.content;
+        $("composer-input").focus();
+        updateSendButton();
+        showToast("Edit your message & press Send!");
+      }
+      return;
+    }
     const tabBtn = e.target.closest("[data-open-tab]");
     if (tabBtn) {
       state.activeTab = tabBtn.dataset.openTab;
@@ -1151,6 +1429,47 @@ function bindEvents() {
     if (e.target.closest("#btn-copy-shoplist")) return copyText(buildShopListText(bp, state.ownedPartIds), "WhatsApp shop list copied!");
     if (e.target.closest("#btn-wb-kit")) { renderKitModal(); $("kit-modal").classList.remove("hidden"); return; }
     if (e.target.closest("#btn-copy-bp-code")) return copyText(bp.code || "", "Source code copied!");
+    if (e.target.closest("#btn-dl-code-file")) {
+      const fname = downloadCodeFile(bp.code || "", bp.title, bp.codeLanguage);
+      showToast(`Downloaded ${fname}!`);
+      return;
+    }
+    const lineEl = e.target.closest("[data-explain-line]");
+    if (lineEl) {
+      const lines = String(bp.code || "").split("\n");
+      state.explainedLine = explainCodeLine(lines[Number(lineEl.dataset.explainLine)] || "", state.prefs.language);
+      renderWorkbench();
+      return;
+    }
+    if (e.target.closest("#btn-open-err-fixer")) { state.activeTool = "error"; refreshToolsModal(); $("tools-modal").classList.remove("hidden"); return; }
+    if (e.target.closest("#btn-wb-viva-judge")) { state.activeTool = "viva"; refreshToolsModal(); $("tools-modal").classList.remove("hidden"); return; }
+    if (e.target.closest("#btn-wb-poster")) { openExhibitionPoster(bp, state.ownedPartIds); showToast("A3 Poster downloaded!"); return; }
+    if (e.target.closest("#btn-wb-word")) { downloadWordReport(bp); showToast("Word Report (.doc) downloaded!"); return; }
+    if (e.target.closest("#btn-wb-speech")) return handleSend(`${bp.title} ke liye 1-minute ki catchy science exhibition judge speech likho.`);
+    const convBtn = e.target.closest("[data-convert-mcu]");
+    if (convBtn) {
+      const thread = getActiveThread();
+      thread.blueprint = convertBlueprintBoard(bp, convBtn.dataset.convertMcu);
+      thread.title = thread.blueprint.title;
+      persist();
+      renderAll();
+      showToast(`Converted to ${thread.blueprint.title}!`);
+      return;
+    }
+    if (e.target.closest("#btn-wire-step-toggle")) {
+      state.wireStepIdx = state.wireStepIdx >= 0 ? -1 : 0;
+      renderWorkbench();
+      return;
+    }
+    if (e.target.closest("#btn-wire-prev")) { state.wireStepIdx = Math.max(0, state.wireStepIdx - 1); renderWorkbench(); return; }
+    if (e.target.closest("#btn-wire-next")) {
+      const max = (bp.wiring || []).length - 1;
+      state.wireStepIdx = state.wireStepIdx >= max ? -1 : state.wireStepIdx + 1;
+      renderWorkbench();
+      return;
+    }
+    if (e.target.closest("#btn-cal-low")) { state.calLow = state.sim.value; renderWorkbench(); return; }
+    if (e.target.closest("#btn-cal-high")) { state.calHigh = state.sim.value; renderWorkbench(); return; }
     if (e.target.closest("#btn-dl-svg")) {
       const svgEl = $("JL-schematic-svg");
       if (svgEl) { downloadSvgFile(svgEl.outerHTML, bp.title); showToast("SVG downloaded!"); }
@@ -1184,6 +1503,11 @@ function bindEvents() {
   $("wb-body").addEventListener("input", (e) => {
     const bp = getActiveThread().blueprint;
     if (!bp) return;
+    if (e.target.id === "wb-budget-slider") {
+      state.budgetLimit = Number(e.target.value);
+      renderWorkbench();
+      return;
+    }
     if (e.target.id === "sim-slider") {
       const val = Number(e.target.value);
       state.sim.value = val;
@@ -1293,6 +1617,7 @@ function bindEvents() {
   });
   $("settings-content").addEventListener("change", (e) => {
     if (e.target.id === "pref-lang") state.prefs.language = e.target.value;
+    if (e.target.id === "pref-depth") state.prefs.depth = e.target.value;
     if (e.target.id === "pref-mode") state.prefs.mode = e.target.value;
     if (e.target.id === "pref-theme") state.prefs.theme = e.target.value;
     if (e.target.id === "byok-prov") state.prefs.byokProvider = e.target.value;
@@ -1397,6 +1722,30 @@ async function boot() {
 
   loadSharedProjectIfPresent();
   bindEvents();
+  bindToolsModalEvents(state, {
+    onSelectTool: (id) => { state.activeTool = id; refreshToolsModal(); },
+    onSelectProject: (bpId) => {
+      if (!BLUEPRINTS[bpId]) return;
+      const bp = cloneBlueprint(BLUEPRINTS[bpId]);
+      const t = newThread(bp.title);
+      t.blueprint = bp;
+      t.messages.push({ id: `m_${Date.now()}`, role: "assistant", content: `Opened **${bp.title}**! Check any tab in the Workbench.`, timestamp: Date.now() });
+      state.threads.unshift(t);
+      state.activeThreadId = t.id;
+      state.workbenchOpen = true;
+      syncSimToBlueprint(bp);
+      persist();
+      renderAll();
+    },
+    onPromptSend: (p) => handleSend(p),
+    onToast: showToast,
+    onCopy: copyText,
+    onUpdate: refreshToolsModal,
+    onAttachToChat: async (file, prompt) => {
+      await addFiles([file]);
+      await handleSend(prompt);
+    },
+  });
   initVoiceInput();
   renderAll();
   const [health, auth] = await Promise.all([probeCloudHealth(), fetchAuthState()]);

@@ -6,6 +6,7 @@
 
 import { PARTS_CATALOG } from "../data/parts.js";
 import { runOfflineMentor, buildCustomBlueprint, detectBlueprintId } from "./matcher.js";
+import { extractSuggestions } from "./tools.js";
 
 export async function probeCloudHealth() {
   // Skip probe when loaded from file:// or inline sandbox without origin
@@ -69,14 +70,20 @@ export function stripHiddenBlueprint(rawText, hideCodeBlocks = false) {
   let out = String(rawText || "");
   out = out.replace(/```json\s*[\s\S]*?```/gi, "");
   out = out.replace(/```json[\s\S]*$/i, "");
+  out = out.replace(/```suggestions\s*[\s\S]*?```/gi, "");
+  out = out.replace(/```suggestions[\s\S]*$/i, "");
   if (hideCodeBlocks) {
-    out = out.replace(/```(?!json)[a-zA-Z0-9_+-]*\n[\s\S]{180,}?```/g, "");
+    out = out.replace(/```(?!json|suggestions)[a-zA-Z0-9_+-]*\n[\s\S]{350,}?```/g, "");
   }
   return out.trim();
 }
 
 function detectsCodeRequest(text) {
-  return /\b(code|coding|program|sketch|script|source\s*code|full\s*code|html|css|javascript|python|cpp|c\+\+)\b/i.test(String(text || ""));
+  return /\b(code|coding|program|sketch|script|source\s*code|full\s*code|html|css|javascript|python|cpp|c\+\+|ino|error|debug|fix)\b/i.test(String(text || ""));
+}
+
+function detectsSuggestionRequest(text) {
+  return /\b(suggest|suggestions|ideas?|options?|batao\s+\d|list\s+\d|give\s+(me\s+)?\d|kya\s+banay|recommend|kaunse\s+project|competition|hackathon|inspire|atl)\b/i.test(String(text || ""));
 }
 
 function detectsProjectChange(text, currentBp) {
@@ -93,36 +100,55 @@ function detectsProjectChange(text, currentBp) {
 
 function buildSystemPrompt(settings, ownedPartIds, userMessage, currentBp) {
   const ownedLabels = PARTS_CATALOG.filter((p) => ownedPartIds.includes(p.id)).map((p) => p.label).join(", ") || "None specified";
-  const langRule = settings.language === "hinglish"
-    ? "Reply in very simple, friendly Hinglish (Hindi in Roman script + easy English tech words). Talk like a helpful senior student."
-    : "Reply in very simple, crisp, friendly English.";
+  const langRule = settings.language === "hindi"
+    ? "Reply in very clear, natural, easy Hindi (Devanagari script) with technical part names in English where helpful (e.g., Arduino Uno, Relay)."
+    : settings.language === "hinglish"
+    ? "Reply in natural, friendly, clear Hinglish (Hindi in Roman script + easy English tech words). Be genuinely helpful like a top mentor and senior engineer."
+    : "Reply in clear, friendly, high-quality English like a top mentor and senior engineer.";
+
+  const depth = settings.depth || "smart";
+  const lengthRule = depth === "quick"
+    ? "DEPTH: Quick & crisp (concise bullets, direct answer, ~80-140 words)."
+    : depth === "detailed"
+    ? "DEPTH: Full masterclass explanation! Give thorough, well-structured sections with clear examples, real Indian ₹ estimates, wiring/logic reasoning, pitfalls, and pro tips so the student completely understands everything."
+    : "DEPTH: Satisfying, complete, effective answer! Do NOT cut answers awkwardly short. Explain clearly with headings/bullets, real examples, practical tips, and enough depth that the student feels genuinely satisfied — without unnecessary fluff or repetition.";
+
   const wantsCode = detectsCodeRequest(userMessage);
-  const needBlueprint = detectsProjectChange(userMessage, currentBp);
+  const wantsSuggestions = detectsSuggestionRequest(userMessage);
+  const needBlueprint = !wantsSuggestions && detectsProjectChange(userMessage, currentBp);
 
   const codeRule = wantsCode
-    ? "The student explicitly asked for code. Provide ONE clean, well-commented, beginner-friendly code block (with brief 2-line explanation)."
-    : "STRICT RULE: Do NOT put any source code block (no Arduino/C++/Python/JS code!) in your chat reply. Keep it short, easy, and non-overwhelming.";
+    ? "Include clean, working, well-commented code with a clear explanation of how it works and how to upload/run it."
+    : "Include small snippets/pin examples when genuinely helpful; only add a full long source code block if the student asks for code (since the Workbench Code tab also holds the full sketch).";
 
-  const lengthRule = wantsCode
-    ? "Keep surrounding explanation short (3-4 short lines max)."
-    : "STRICT LENGTH: Maximum 4 to 6 short lines or bullets (under 100 words total!). No long essays, no giant headings, no overwhelming walls of text. End with ONE short question asking what they want next (e.g., Wiring Diagram, Parts & ₹, or Code?).";
+  const suggestionRule = wantsSuggestions
+    ? `CRITICAL — INTERACTIVE SUGGESTION BUTTONS: The student is asking for suggestions/options/ideas!
+Keep your intro text super brief (1-2 friendly lines explaining "Neeche kisi bhi card par tap karke uske baare me poora detail dekho!").
+Do NOT write a huge plain numbered essay before the buttons.
+Instead, ALWAYS append a hidden \`\`\`suggestions JSON block containing the options as clickable cards (exact format):
+\`\`\`suggestions
+[{"title":"Short Catchy Project Name","sub":"1 short line: main sensors + ₹ cost + why it's awesome","prompt":"Is project (<Project Name>) ka poora detail, working, parts ₹, wiring diagram aur code batao"}]
+\`\`\`
+Include the exact count requested (or 5 great unique ideas if not specified).`
+    : "";
 
   const currentProjectLine = currentBp
-    ? `Current project in workbench: "${currentBp.title}". If the student is still talking about this project, stay on THIS project — never switch to water pump or any unrelated project!`
+    ? `Current project in workbench: "${currentBp.title}". If the student asks a follow-up, stay focused on THIS project — never randomly switch to an unrelated project.`
     : "";
 
   const bpRule = needBlueprint
-    ? `At the VERY END of your reply, append ONE hidden compact \`\`\`json blueprint block for THIS exact project (the app removes it from chat and uses it to update the Diagram, Live Sim, Parts, Safety, Code & Viva tabs):
+    ? `At the VERY END of your reply, append ONE hidden compact \`\`\`json blueprint block for THIS exact project (the app hides it from chat and populates the Diagram, Live Sim, Parts, Safety, Code & Viva tabs):
 {"title":"","domain":"","mcu":"arduino-uno|esp32|software","logicVoltage":"5V|3.3V|N/A","difficulty":"","estimatedTime":"","projectBrief":"","components":[{"name":"","qty":"1","purpose":"","category":"core|addon","costInr":100,"voltage":"5V","currentMa":20}],"substitutes":[{"missingPart":"","useInstead":"","howToAdapt":""}],"safetyWarnings":[""],"diagramModules":[{"id":"","label":"","role":"input|mcu|output|power","voltage":"5V","pins":[""]}],"wiring":[{"from":"","fromPin":"","to":"","toPin":"","color":"red|black|blue|green|amber","note":""}],"codeLanguage":"cpp|javascript|python","code":"","setupSteps":[""],"optimizationTips":[""],"upgrades":[{"level":"","title":"","details":""}],"dataStorage":"","realLifeUses":[""],"vivaQA":[{"question":"","answer":""}],"simulator":{"sensorLabel":"","unit":"","min":0,"max":100,"initial":40,"threshold":60,"compare":"gt|lt","secondaryLabel":"Power OK","oledTitle":"","relayLabel":"","ledLabel":"Status LED","buzzerLabel":"","servoLabel":""}}
-Make sure every single component, wire, diagram module, code snippet, simulator slider, and viva Q&A strictly matches THIS exact project!`
-    : "Do NOT include a ```json blueprint block on follow-up questions unless the student asks to switch to a different project.";
+Ensure every component, wire, diagram module, code snippet, simulator slider, and viva Q&A strictly matches THIS project!`
+    : "Do NOT include a ```json blueprint block on follow-up questions or suggestion lists.";
 
-  return `You are JugaadLab Mentor — a calm, concise STEM & electronics helper for beginner students.
+  return `You are JugaadLab Mentor — an expert, encouraging, world-class STEM, electronics, robotics & coding mentor for students.
 ${langRule}
 ${currentProjectLine}
-Student's Lab Kit (owned): ${ownedLabels}.
+Student's Lab Kit (already owned): ${ownedLabels}.
 ${lengthRule}
 ${codeRule}
+${suggestionRule}
 ${bpRule}`;
 }
 
@@ -170,29 +196,43 @@ function hydrateAiBlueprint(candidate, fallbackBase) {
   };
 }
 
-export async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, attachments = [], ownedPartIds, onChunk = null }) {
+export async function sendMentorMessage({ settings, cloudHealth, thread, userMessage, attachments = [], ownedPartIds, onChunk = null, signal = null }) {
   const useProxy = settings.mode === "auto" && cloudHealth?.configured;
   const useByok = settings.mode === "byok" && Boolean(settings.byokKey?.trim());
 
   const effectiveMessage = (userMessage || "").trim() || (attachments.length > 0
-    ? (settings.language === "hinglish" ? "Is photo/file ko dekho aur simple me samjhao." : "Analyze this photo/file simply.")
+    ? (settings.language === "hinglish" ? "Is photo/file ko dekho aur detail me samjhao." : "Analyze this photo/file clearly.")
     : "");
 
   if (!useProxy && !useByok) {
-    const offline = runOfflineMentor(thread, effectiveMessage, ownedPartIds, settings.language);
+    const offline = runOfflineMentor(thread, effectiveMessage, ownedPartIds, settings.language === "hindi" ? "hinglish" : settings.language);
     if (attachments.length > 0) {
       const note = settings.language === "hinglish"
         ? `> 📎 File attached (${attachments.map((a) => a.name).join(", ")}), lekin abhi offline mode hai — photo/PDF padhne ke liye AI Ready hona chahiye.\n\n`
         : `> 📎 Attached (${attachments.map((a) => a.name).join(", ")}), but offline mode cannot read photos/PDFs.\n\n`;
       offline.reply = note + offline.reply;
     }
+    if (detectsSuggestionRequest(effectiveMessage)) {
+      offline.suggestions = [
+        { title: "Smart Automatic Plant Watering", sub: "Soil Sensor + Relay + Pump · ~₹550", prompt: "Smart automatic plant watering system banana hai — detail me samjhao" },
+        { title: "Touchless Smart Dustbin", sub: "HC-SR04 Ultrasonic + SG90 Servo · ~₹480", prompt: "Touchless smart dustbin project detail me samjhao" },
+        { title: "LPG Gas Leak Safety Alarm", sub: "MQ-2 Sensor + Buzzer + LED · ~₹450", prompt: "Kitchen LPG gas leak alarm project detail me samjhao" },
+        { title: "Smart Blind Stick", sub: "Ultrasonic + Vibration/Buzzer · ~₹420", prompt: "Smart blind stick for visually impaired detail me samjhao" },
+        { title: "ESP32 Classroom Air Monitor", sub: "ESP32 + MQ-135 + OLED · ~₹750", prompt: "ESP32 classroom air quality monitor detail me samjhao" },
+      ];
+    }
     return offline;
   }
 
   const systemPrompt = buildSystemPrompt(settings, ownedPartIds, effectiveMessage, thread.blueprint);
-  const history = (thread.messages || []).slice(-6).map((m) => ({ role: m.role, content: m.content }));
+  // Expanded 20-message memory (remembers context across long conversations!)
+  const history = (thread.messages || []).slice(-20).map((m) => ({ role: m.role, content: m.content }));
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), 45000);
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", () => controller.abort(), { once: true });
+  }
 
   const apiAttachments = attachments.map((a) => (
     a.kind === "text"
@@ -336,12 +376,12 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
     // Strip any dangling/unclosed ```json block so raw JSON never leaks into chat
     cleanReply = cleanReply.replace(/```json[\s\S]*$/i, "").trim();
 
-    // If user didn't ask for code, keep chat clean even if model added a huge block accidentally
-    if (!detectsCodeRequest(effectiveMessage)) {
-      cleanReply = cleanReply.replace(/```(?!json)[a-zA-Z0-9_+-]*\n[\s\S]{180,}?```/g, "").trim();
-    }
+    // Parse interactive clickable suggestion cards (explicit ```suggestions OR auto-detected list!)
+    const extracted = extractSuggestions(cleanReply);
+    cleanReply = extracted.cleanText;
+    const suggestions = extracted.suggestions;
 
-    const shouldUpdateBlueprint = detectsProjectChange(effectiveMessage, thread.blueprint);
+    const shouldUpdateBlueprint = !detectsSuggestionRequest(effectiveMessage) && detectsProjectChange(effectiveMessage, thread.blueprint);
     let nextBlueprint = thread.blueprint;
     if (parsedBlueprint) {
       nextBlueprint = parsedBlueprint;
@@ -353,14 +393,26 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
     }
 
     return {
-      reply: cleanReply || (settings.language === "hinglish"
+      reply: cleanReply || (suggestions.length
+        ? (settings.language === "hinglish" ? "Neeche kisi bhi card par tap karke uske baare me poora detail dekho:" : "Tap any option below to explore it in full detail:")
+        : settings.language === "hinglish"
         ? "Badhiya idea hai! Neeche ke tabs se **Parts**, **Diagram**, **Live Sim**, ya **Code** khol lo."
         : "Great idea! Use the buttons below to explore **Parts**, **Diagram**, **Live Sim**, or **Code**."),
       blueprint: nextBlueprint,
+      suggestions,
       modeLabel: label,
     };
   } catch (err) {
-    const fallback = runOfflineMentor(thread, userMessage, ownedPartIds, settings.language);
+    if (signal?.aborted) {
+      return {
+        reply: settings.language === "hinglish" ? "_(Generation stopped.)_" : "_(Generation stopped.)_",
+        blueprint: null,
+        suggestions: [],
+        aborted: true,
+        modeLabel: "",
+      };
+    }
+    const fallback = runOfflineMentor(thread, userMessage, ownedPartIds, settings.language === "hindi" ? "hinglish" : settings.language);
     const reason = err?.name === "AbortError" ? "Timed out" : (err?.message || "Network error");
     return {
       ...fallback,
@@ -370,4 +422,23 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Standalone one-shot AI call used by Maker Tools (Error Fixer, Circuit Doctor,
+ * Live Viva Judge, Code Line Teacher, Idea Generator).
+ */
+export async function askAiOnce({ settings, cloudHealth, systemPrompt, userMessage, attachments = [] }) {
+  const useProxy = settings.mode === "auto" && cloudHealth?.configured;
+  if (!useProxy) throw new Error("AI offline — please connect Cloud AI first.");
+  const headers = { "Content-Type": "application/json" };
+  if (settings.accessCode?.trim()) headers["X-Access-Code"] = settings.accessCode.trim();
+  const res = await fetch("/api/chat", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ systemPrompt, history: [], userMessage, attachments }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data.text || "";
 }

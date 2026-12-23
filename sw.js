@@ -5,7 +5,7 @@
  * - Stale-while-revalidate for JS, CSS, icons, and manifest.
  */
 
-const CACHE_NAME = "jugaadlab-studio-v2.2";
+const CACHE_NAME = "jugaadlab-studio-v2.4";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -24,7 +24,9 @@ const APP_SHELL = [
   "/js/engine/markdown.js",
   "/js/engine/matcher.js",
   "/js/engine/simulator.js",
+  "/js/engine/tools.js",
   "/js/engine/validator.js",
+  "/js/ui/tools-modal.js",
 ];
 
 self.addEventListener("install", (event) => {
