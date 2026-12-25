@@ -26,7 +26,7 @@ export const PARTS_CATALOG = [
   { id: "relay", label: "5V Relay Module (1/2 Ch)", category: "actuator", voltage: "5V", currentMa: 75, costInr: 65, pattern: /\b(relay(\s*module)?|optocoupler\s*relay)\b/i },
   { id: "oled", label: '0.96" OLED Display (I2C)', category: "display", voltage: "3.3V/5V", currentMa: 20, costInr: 195, pattern: /\b(oled|ssd1306|16x2\s*lcd|i2c\s*lcd|lcd\s*display)\b/i },
   { id: "buzzer", label: "Active / Passive Buzzer", category: "output", voltage: "5V", currentMa: 30, costInr: 25, pattern: /\b(buzzer|piezo|vibration\s*motor)\b/i },
-  { id: "led-resistor", label: "LEDs + 220Ω Resistors", category: "output", voltage: "5V", currentMa: 20, costInr: 30, pattern: /\b(leds?|rgb\s*led|220\s*[Ωohm]|resistors?)\b/i },
+  { id: "led-resistor", label: "LEDs + 220Ω Resistors", category: "output", voltage: "5V", currentMa: 20, costInr: 30, pattern: /\b(leds?|rgb\s*led|220\s*(?:Ω|ohms?)|resistors?)\b/i },
   { id: "pushbutton", label: "Tactile Pushbuttons", category: "input", voltage: "Passive", currentMa: 0, costInr: 20, pattern: /\b(push\s*buttons?|tactile\s*switch|emergency\s*stop)\b/i },
   { id: "bluetooth", label: "HC-05 / HC-06 Bluetooth", category: "comm", voltage: "5V", currentMa: 40, costInr: 245, pattern: /\b(hc-?05|hc-?06|bluetooth(\s*module)?)\b/i },
   { id: "gps", label: "GPS Module (NEO-6M)", category: "comm", voltage: "3.3V/5V", currentMa: 45, costInr: 360, pattern: /\b(neo-?6m|gps(\s*module)?)\b/i },

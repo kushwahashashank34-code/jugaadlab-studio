@@ -1,16 +1,18 @@
 /**
- * JugaadLab Studio Service Worker — Offline-ready App Shell
- * - Never caches /api/* or non-GET requests (live AI, auth, sync stay fresh).
- * - Network-first for HTML pages so updates appear automatically.
- * - Stale-while-revalidate for JS, CSS, icons, and manifest.
+ * JugaadLab Studio Service Worker v2.7 — Resilient Offline App Shell
+ * - Individual asset caching (one 404 never kills the entire offline cache!)
+ * - Network-first for HTML, JS & CSS so updates never mix old & new ES modules!
+ * - Never caches /api/* requests.
  */
 
-const CACHE_NAME = "jugaadlab-studio-v2.6";
+const CACHE_NAME = "jugaadlab-studio-v2.7";
 const APP_SHELL = [
   "/",
   "/index.html",
   "/styles.css",
   "/manifest.json",
+  "/privacy.html",
+  "/terms.html",
   "/assets/icon.svg",
   "/assets/icon-192.png",
   "/assets/icon-512.png",
@@ -32,10 +34,9 @@ const APP_SHELL = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL).catch(() => {}))
-      .then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await Promise.allSettled(APP_SHELL.map((url) => cache.add(url)));
+    }).then(() => self.skipWaiting())
   );
 });
 
@@ -43,9 +44,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-      )
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -57,8 +56,12 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
 
-  // Network-first for HTML navigations so users always get fresh updates
-  if (req.mode === "navigate" || url.pathname === "/" || url.pathname.endsWith(".html")) {
+  // Network-first for HTML, JS & CSS (prevents mixed old/new module versions after deploy!)
+  if (
+    req.mode === "navigate" ||
+    url.pathname === "/" ||
+    /\.(html|js|mjs|css)$/i.test(url.pathname)
+  ) {
     event.respondWith(
       fetch(req)
         .then((res) => {
@@ -68,24 +71,22 @@ self.addEventListener("fetch", (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(req).then((cached) => cached || caches.match("/index.html")))
+        .catch(() => caches.match(req).then((cached) => cached || (req.mode === "navigate" ? caches.match("/index.html") : undefined)))
     );
     return;
   }
 
-  // Stale-while-revalidate for static assets
+  // Cache-first for immutable icons/images
   event.respondWith(
     caches.match(req).then((cached) => {
-      const fetchPromise = fetch(req)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || fetchPromise;
+      if (cached) return cached;
+      return fetch(req).then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      });
     })
   );
 });

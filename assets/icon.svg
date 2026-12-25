@@ -6,5 +6,6 @@
     </linearGradient>
   </defs>
   <rect width="128" height="128" rx="28" fill="url(#g)"/>
-  <path d="M71 22 31 71h29l-6 35 43-50H68l3-34Z" fill="#fff"/>
+  <!-- Centered inside 60% maskable safe zone so Play Store circular icons never clip -->
+  <path d="M69 32 42 68h20l-4 28 29-37H66l3-27Z" fill="#fff"/>
 </svg>

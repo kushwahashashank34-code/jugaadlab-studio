@@ -18,7 +18,7 @@ import { buildCorsHeaders } from "./health.js";
 const rateBuckets = new Map();
 const MAX_HISTORY_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 5000;
-const MAX_SYSTEM_CHARS = 7000;
+const MAX_SYSTEM_CHARS = 10000;
 const MAX_ATTACHMENTS = 4;
 const MAX_ATTACHMENT_B64_CHARS = 5200000; // ~3.8 MB raw file
 const MAX_TEXT_ATTACHMENT_CHARS = 12000;
@@ -418,6 +418,10 @@ export async function onRequestPost(context) {
 
   const systemPrompt = typeof body?.systemPrompt === "string" ? body.systemPrompt.slice(0, MAX_SYSTEM_CHARS) : "";
   const history = sanitizeHistory(body?.history);
+  // Defensive dedup: never send the exact same user message twice back-to-back!
+  if (history.length > 0 && history[history.length - 1].role === "user" && history[history.length - 1].content.trim() === userMessage) {
+    history.pop();
+  }
   const wantStream = Boolean(body?.stream);
 
   if (wantStream) {
@@ -477,14 +481,19 @@ export async function onRequestPost(context) {
   for (const provider of chain) {
     try {
       const result = await provider.run({ systemPrompt, history, userMessage, attachments });
+      const resHeaders = { ...headers };
+      if (errors.length > 0) {
+        resHeaders["X-JL-Provider-Warning"] = errors.map((e) => e.slice(0, 120)).join(" | ");
+      }
       return new Response(
         JSON.stringify({
           text: result.text,
           provider: provider.name,
           model: result.model,
           remainingToday: quota.remainingToday,
+          ...(errors.length > 0 ? { fallbackFrom: errors.map((e) => e.split(":")[0]) } : {}),
         }),
-        { status: 200, headers }
+        { status: 200, headers: resHeaders }
       );
     } catch (err) {
       errors.push(`${provider.name}: ${err instanceof Error ? err.message : String(err)}`);

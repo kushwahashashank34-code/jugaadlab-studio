@@ -38,18 +38,28 @@ export function extractSuggestions(rawText = "") {
   // Strip any partial unclosed ```suggestions block while streaming
   cleanText = cleanText.replace(/```suggestions[\s\S]*$/i, "").trim();
 
-  // Fallback: auto-detect numbered lists of bold items when AI asks/gives suggestions
+  // Fallback: auto-detect numbered lists of bold items OR `### 1. Title` headings
   if (suggestions.length === 0 && !/```/.test(cleanText)) {
     const lines = cleanText.split("\n");
     const items = [];
-    for (const line of lines) {
-      const m = line.match(/^\s*\d+[\.)]\s*\*\*([^*]{3,65})\*\*(?:\s*[—\-:–]\s*(.{4,110}))?/);
-      if (m) {
-        const title = m[1].trim();
-        const sub = (m[2] || "").replace(/\*\*/g, "").trim();
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const mBold = line.match(/^\s*\d+[\.)]\s*\*\*([^*]{3,65})\*\*(?:\s*[—\-:–]\s*(.{4,110}))?/);
+      const mHeading = !mBold && line.match(/^\s*#{2,4}\s*\d+[\.)]\s*([^#\n]{3,65})$/);
+      if (mBold) {
+        const title = mBold[1].trim();
+        const sub = (mBold[2] || "").replace(/\*\*/g, "").trim();
         items.push({
           title,
           sub,
+          prompt: `${title} — iske baare me poora detail batao aur iska blueprint, parts, diagram & code banao`,
+        });
+      } else if (mHeading) {
+        const title = mHeading[1].replace(/\*\*/g, "").trim();
+        const nextLine = (lines[i + 1] || "").trim().replace(/^[*\-•]\s*/, "").replace(/\*\*/g, "");
+        items.push({
+          title,
+          sub: nextLine.slice(0, 95),
           prompt: `${title} — iske baare me poora detail batao aur iska blueprint, parts, diagram & code banao`,
         });
       }
@@ -80,7 +90,7 @@ export const SLASH_COMMANDS = [
 
 /* ================= 3. India Buy Links (#4) ================= */
 export function getIndiaBuyLinks(partName = "") {
-  const clean = String(partName || "").replace(/\(.*?\)|×\s*\d+/g, "").trim();
+  const clean = String(partName || "").replace(/[()]/g, " ").replace(/×\s*\d+/g, "").replace(/\s+/g, " ").trim();
   const q = encodeURIComponent(clean || "arduino sensor");
   return {
     robu: `https://robu.in/?s=${q}&post_type=product`,
@@ -210,43 +220,74 @@ export function convertBlueprintBoard(bp, targetMcu = "esp32") {
   if (!bp) return null;
   const clone = JSON.parse(JSON.stringify(bp));
   const pinMaps = {
-    "arduino-uno": { name: "Arduino Uno", voltage: "5V", a: "A0", d: ["D2", "D5", "D6", "D8", "D9", "D10", "D13"], i2c: "A4/A5" },
-    esp32: { name: "ESP32 DevKit", voltage: "3.3V", a: "GPIO34 (ADC1)", d: ["GPIO16", "GPIO17", "GPIO18", "GPIO19", "GPIO23", "GPIO25", "GPIO2"], i2c: "GPIO21/22" },
-    "raspberry-pi": { name: "Raspberry Pi (Pico/Zero)", voltage: "3.3V", a: "GP26 (ADC0)", d: ["GP2", "GP3", "GP4", "GP5", "GP6", "GP7", "GP25"], i2c: "GP4/GP5" },
+    "arduino-uno": { name: "Arduino Uno", voltage: "5V", a: "A0", d: ["D2", "D5", "D6", "D8", "D9", "D10", "D13"], sda: "A4", scl: "A5", baud: "9600" },
+    esp32: { name: "ESP32 DevKit", voltage: "3.3V", a: "GPIO34 (ADC1)", d: ["GPIO16", "GPIO17", "GPIO18", "GPIO19", "GPIO23", "GPIO25", "GPIO2"], sda: "GPIO21", scl: "GPIO22", baud: "115200" },
+    "raspberry-pi": { name: "Raspberry Pi Pico", voltage: "3.3V", a: "GP26 (ADC0)", d: ["GP2", "GP3", "GP4", "GP5", "GP6", "GP7", "GP25"], sda: "GP4", scl: "GP5", baud: "115200" },
   };
   const target = pinMaps[targetMcu] || pinMaps.esp32;
-  clone.mcu = targetMcu === "raspberry-pi" ? "esp32" : targetMcu;
+  clone.mcu = targetMcu;
   clone.logicVoltage = target.voltage;
-  clone.title = `${bp.title.replace(/\s*\((Arduino|ESP32|Raspberry Pi).*\)$/i, "")} (${target.name})`;
+  clone.title = `${bp.title.replace(/\s*\((Arduino|ESP32|Raspberry Pi).*?\)$/i, "")} (${target.name})`;
 
   let dIdx = 0;
-  clone.wiring = (clone.wiring || []).map((w) => {
-    const pin = String(w.toPin || "");
-    let nextPin = pin;
-    if (/^A0|GPIO34|GP26/i.test(pin)) nextPin = target.a;
-    else if (/A4|SDA|GPIO21/i.test(pin)) nextPin = target.i2c.split("/")[0];
-    else if (/A5|SCL|GPIO22/i.test(pin)) nextPin = target.i2c.split("/")[1];
-    else if (/^(D\d+|GPIO\d+|GP\d+)/i.test(pin)) {
-      nextPin = target.d[dIdx % target.d.length];
+  const remapPin = (raw) => {
+    const pin = String(raw || "");
+    if (/^A0|GPIO34|GP26/i.test(pin)) return target.a;
+    if (/^(A4|GPIO21|GP4)\b|\bSDA\b/i.test(pin)) return target.sda;
+    if (/^(A5|GPIO22|GP5)\b|\bSCL\b/i.test(pin)) return target.scl;
+    if (/^(D\d+|GPIO\d+|GP\d+)/i.test(pin)) {
+      const next = target.d[dIdx % target.d.length];
       dIdx++;
+      return next;
     }
-    return { ...w, toPin: nextPin };
-  });
+    return pin;
+  };
 
+  clone.wiring = (clone.wiring || []).map((w) => ({
+    ...w,
+    toPin: w.to === "mcu" ? remapPin(w.toPin) : w.toPin,
+    fromPin: w.from === "mcu" ? remapPin(w.fromPin) : w.fromPin,
+  }));
+
+  // Strip old 3.3V conversion warnings before adding target-specific ones
+  clone.safetyWarnings = (clone.safetyWarnings || []).filter((w) => !/^Converted to /i.test(w));
   if (target.voltage === "3.3V") {
-    clone.safetyWarnings = Array.from(
-      new Set([
-        `Converted to ${target.name} (3.3V logic): Use a voltage divider (1kΩ + 2kΩ) on any 5V sensor output!`,
-        ...(clone.safetyWarnings || []),
-      ])
-    );
+    clone.safetyWarnings.unshift(`Converted to ${target.name} (3.3V logic): Use a voltage divider (1kΩ + 2kΩ) on any 5V sensor output!`);
   }
   clone.diagramModules = (clone.diagramModules || []).map((m) =>
-    m.role === "mcu" ? { ...m, label: target.name, voltage: target.voltage } : m
+    m.role === "mcu"
+      ? { ...m, label: target.name, voltage: target.voltage, pins: [target.a, target.d[0], target.d[1], `${target.sda}/${target.scl} (I2C)`] }
+      : m
   );
+
+  // Keep code in sync with the converted board
   if (targetMcu === "raspberry-pi") {
     clone.codeLanguage = "python";
-    clone.code = `# ${clone.title} — Starter MicroPython Skeleton\nfrom machine import Pin, ADC\nimport time\n\nsensor = ADC(26)\nled = Pin(25, Pin.OUT)\n\nwhile True:\n    val = sensor.read_u16()\n    led.value(1 if val > 32000 else 0)\n    print("Sensor:", val)\n    time.sleep(0.2)\n`;
+    clone.code = `# ${clone.title} — MicroPython Starter\n# Note: Adapt pin numbers to match your exact sensors above.\nfrom machine import Pin, ADC\nimport time\n\nsensor = ADC(26)   # ${target.a}\noutput_pin = Pin(${target.d[0].replace(/\D/g, "") || "2"}, Pin.OUT)\nled = Pin(25, Pin.OUT)\n\nwhile True:\n    val = sensor.read_u16()\n    active = val > 32000\n    output_pin.value(1 if active else 0)\n    led.value(1 if active else 0)\n    print("Sensor:", val, "Active:", active)\n    time.sleep(0.2)\n`;
+  } else {
+    clone.codeLanguage = "cpp";
+    let updatedCode = String(clone.code || "");
+    if (targetMcu === "esp32") {
+      updatedCode = updatedCode
+        .replace(/Serial\.begin\(\s*9600\s*\)/g, `Serial.begin(${target.baud})`)
+        .replace(/\bA0\b/g, "34")
+        .replace(/\/\/.*Arduino/i, `// ${clone.title} (Check pin numbers against Diagram tab!)`);
+    } else {
+      updatedCode = updatedCode
+        .replace(/Serial\.begin\(\s*115200\s*\)/g, `Serial.begin(${target.baud})`)
+        .replace(/\/\/.*ESP32/i, `// ${clone.title}`);
+    }
+    clone.code = updatedCode;
+  }
+
+  // Restore OLED formatter function safely (JSON clone strips functions)
+  if (clone.simulator) {
+    const sim = clone.simulator;
+    clone.simulator.formatOled = (v, sec) => {
+      if (!sec) return ["GUARD OVERRIDE!", "Check Safety", target.name.slice(0, 14)];
+      const on = sim.compare === "lt" ? v <= sim.threshold : v >= sim.threshold;
+      return [`${v}${sim.unit || ""}`, on ? "STATE: ACTIVE" : "STATE: NORMAL", `${target.voltage} LOGIC`];
+    };
   }
   return clone;
 }
@@ -341,7 +382,7 @@ export function openExhibitionPoster(bp, ownedPartIds = []) {
   <div class="poster">
     <div class="hdr"><div><h1>⚡ ${esc(bp.title)}</h1><div style="opacity:.9;margin-top:4px">${esc(bp.domain)} · Logic: ${esc(bp.logicVoltage || "5V")} · Difficulty: ${esc(bp.difficulty)}</div></div><div style="text-align:right;font-weight:700">JugaadLab Studio<br><span style="font-size:12px;opacity:.85">Science Exhibition Poster</span></div></div>
     <div class="grid">
-      <div class="box"><h2>🎯 Problem &amp; Working Principle</h2><p style="font-size:14px;line-height:1.55">${esc(bp.projectBrief)}</p><h2>🌍 Real-Life Uses</h2><ul>${(bp.realLifeUses || []).map((u) => `<li>${esc(u)}</li>`).join("")}</ul><h2>🛒 Components Used</h2><ul>${(bp.components || []).map((c) => `<li><strong>${esc(c.name)}</strong> (×${esc(c.qty)}) — ${isPartOwned(c.name, ownedPartIds) ? "Lab Kit" : `₹${c.costInr}`}</li>`).join("")}</ul></div>
+      <div class="box"><h2>🎯 Problem &amp; Working Principle</h2><p style="font-size:14px;line-height:1.55">${esc(bp.projectBrief)}</p><h2>🌍 Real-Life Uses</h2><ul>${(bp.realLifeUses || []).map((u) => `<li>${esc(u)}</li>`).join("")}</ul><h2>🛒 Components Used</h2><ul>${(bp.components || []).map((c) => `<li><strong>${esc(c.name)}</strong> (×${esc(c.qty)}) — ${isPartOwned(c.name, ownedPartIds) ? "Lab Kit" : `₹${esc(c.costInr)}`}</li>`).join("")}</ul></div>
       <div class="box"><h2>🔌 Circuit Block Diagram</h2><div style="margin-bottom:10px">${svg}</div><h2>🛡️ Safety Rules</h2><ul>${(bp.safetyWarnings || []).map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>
     </div>
   </div></body></html>`;
@@ -361,7 +402,7 @@ export function downloadWordReport(bp) {
     <h1 style="color:#1d4ed8">${esc(bp.title)}</h1>
     <p><strong>Domain:</strong> ${esc(bp.domain)} | <strong>Difficulty:</strong> ${esc(bp.difficulty)} | <strong>Time:</strong> ${esc(bp.estimatedTime)}</p>
     <h2>1. Abstract / Aim</h2><p>${esc(bp.projectBrief)}</p>
-    <h2>2. Components Required</h2><table border="1" cellpadding="6" cellspacing="0" width="100%"><tr><th>Part</th><th>Qty</th><th>Purpose</th><th>Est. ₹</th></tr>${(bp.components || []).map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.qty)}</td><td>${esc(c.purpose)}</td><td>₹${c.costInr}</td></tr>`).join("")}</table>
+    <h2>2. Components Required</h2><table border="1" cellpadding="6" cellspacing="0" width="100%"><tr><th>Part</th><th>Qty</th><th>Purpose</th><th>Est. ₹</th></tr>${(bp.components || []).map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.qty)}</td><td>${esc(c.purpose)}</td><td>₹${esc(c.costInr)}</td></tr>`).join("")}</table>
     <h2>3. Pin-to-Pin Wiring</h2><table border="1" cellpadding="6" cellspacing="0" width="100%"><tr><th>From</th><th>To</th><th>Wire</th><th>Note</th></tr>${(bp.wiring || []).map((w) => `<tr><td>${esc(w.fromPin)}</td><td>${esc(w.toPin)}</td><td>${esc(w.color)}</td><td>${esc(w.note)}</td></tr>`).join("")}</table>
     <h2>4. Step-by-Step Procedure</h2><ol>${(bp.setupSteps || []).map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
     <h2>5. Source Code</h2><pre style="background:#f1f5f9;padding:10px;border:1px solid #cbd5e1">${esc(bp.code || "")}</pre>

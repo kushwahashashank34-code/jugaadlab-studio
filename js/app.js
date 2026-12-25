@@ -49,8 +49,16 @@ const KEYS = {
   sessionByok: "jl_v2_byok_session", // Safer than localStorage: clears when tab closes!
 };
 
+let quotaWarned = false;
 const safeGet = (store, k) => { try { return store.getItem(k); } catch { return null; } };
-const safeSet = (store, k, v) => { try { store.setItem(k, v); } catch {} };
+const safeSet = (store, k, v) => {
+  try { store.setItem(k, v); } catch (err) {
+    if (!quotaWarned && (err?.name === "QuotaExceededError" || /quota/i.test(err?.message || ""))) {
+      quotaWarned = true;
+      setTimeout(() => showToast("Storage full! Backup download karke purane projects delete karo."), 100);
+    }
+  }
+};
 
 function newThread(title = "New Project Idea") {
   return {
@@ -171,7 +179,7 @@ async function runCloudPush(silent = false) {
     await pushCloudData({
       threads: state.threads,
       ownedPartIds: state.ownedPartIds,
-      prefs: { language: state.prefs.language, theme: state.prefs.theme },
+      prefs: { language: state.prefs.language, depth: state.prefs.depth || "smart", theme: state.prefs.theme },
     });
     state.syncStatus = "synced";
     if (!silent) showToast("All projects synced to cloud! ✓");
@@ -203,6 +211,21 @@ async function syncAfterLogin() {
   } catch {
     state.syncStatus = "error";
     renderAccountSlot();
+  }
+}
+
+function resetProjectLocalState() {
+  state.highlightModId = null;
+  state.wireStepIdx = -1;
+  state.calLow = null;
+  state.calHigh = null;
+  state.explainedLine = "";
+  state.toolVivaQ = "";
+  state.toolVivaFeedback = "";
+  state.toolErrorReply = "";
+  if ("speechSynthesis" in window && state.speakingMsgId) {
+    window.speechSynthesis.cancel();
+    state.speakingMsgId = null;
   }
 }
 
@@ -459,12 +482,13 @@ function renderChat() {
   const container = $("chat-inner");
   if (thread.messages.length === 0) {
     const isH = state.prefs.language === "hinglish";
+    const isHi = state.prefs.language === "hindi";
     container.innerHTML = `<div class="welcome-hero">
       <div class="brand-badge">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>
       </div>
-      <h1>${isH ? "Aaj kaunsa project banana hai?" : "What are we engineering today?"}</h1>
-      <p>${isH ? "Idea likho, photo ya PDF bhejo — main simple aur short me samjhaunga." : "Type an idea, attach a photo or PDF — I'll explain it simply and clearly."}</p>
+      <h1>${isHi ? "आज कौन सा प्रोजेक्ट बनाना है?" : isH ? "Aaj kaunsa project banana hai?" : "What are we engineering today?"}</h1>
+      <p>${isHi ? "अपना आइडिया लिखो, फोटो या PDF भेजो — मैं आसान भाषा में पूरा गाइड दूंगा।" : isH ? "Idea likho, photo ya PDF bhejo — main detail aur simple me samjhaunga." : "Type an idea, attach a photo or PDF — I'll guide you step by step."}</p>
       <div class="starter-grid">
         ${STARTER_IDEAS.map(
           (s) => `<button type="button" class="starter-card" data-starter="${escapeHtml(s.prompt)}">
@@ -625,9 +649,9 @@ function renderWorkbench() {
       <div class="card" style="padding:10px 12px">
         <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:4px">
           <span>💸 My Budget Slider</span>
-          <span style="color:${overBudget ? "#f43f5e" : "var(--emerald)"}">₹${state.budgetLimit} ${overBudget ? "(Over!)" : "(Fits ✓)"}</span>
+          <span id="wb-budget-label" style="color:${overBudget ? "#f43f5e" : "var(--emerald)"}">₹${state.budgetLimit} ${overBudget ? "(Over!)" : "(Fits ✓)"}</span>
         </div>
-        <input type="range" class="sim-slider" id="wb-budget-slider" min="200" max="2500" step="50" value="${state.budgetLimit}" />
+        <input type="range" class="sim-slider" id="wb-budget-slider" data-missing="${bom.missingToBuyInr}" min="200" max="2500" step="50" value="${state.budgetLimit}" />
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
           <span style="font-size:11px;color:var(--text-soft);margin:auto 0">Switch Board:</span>
           <button type="button" class="pill-btn" data-convert-mcu="arduino-uno">Arduino</button>
@@ -656,7 +680,7 @@ function renderWorkbench() {
               </div>
               <div class="part-right">
                 <span class="badge ${r.category === "addon" ? "blue" : r.owned ? "ok" : "miss"}">${r.category === "addon" ? "ADD-ON" : r.owned ? "OWNED" : "MISSING"}</span>
-                <span class="part-cost">₹${r.costInr}</span>
+                <span class="part-cost">₹${escapeHtml(r.costInr)}</span>
               </div>
             </div>`;
           })
@@ -733,9 +757,9 @@ function renderWorkbench() {
       </div>
       <div class="card">
         <div class="card-title"><span>${escapeHtml(sim.sensorLabel)}</span><span class="badge blue" id="sim-val-badge">${state.sim.value}${escapeHtml(sim.unit || "")}</span></div>
-        <input type="range" class="sim-slider" id="sim-slider" min="${sim.min}" max="${sim.max}" value="${state.sim.value}" />
+        <input type="range" class="sim-slider" id="sim-slider" min="${escapeHtml(sim.min)}" max="${escapeHtml(sim.max)}" value="${escapeHtml(state.sim.value)}" />
         <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-soft)">
-          <span>Min ${sim.min}</span><span>Threshold: ${sim.threshold}</span><span>Max ${sim.max}</span>
+          <span>Min ${escapeHtml(sim.min)}</span><span>Threshold: ${escapeHtml(sim.threshold)}</span><span>Max ${escapeHtml(sim.max)}</span>
         </div>
         <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;font-weight:600;cursor:pointer">
           <input type="checkbox" id="sim-sec-toggle" ${state.sim.secondaryOk ? "checked" : ""} />
@@ -755,7 +779,7 @@ function renderWorkbench() {
           <button type="button" class="pill-btn" id="btn-cal-low">Set LOW/Dry (${state.calLow ?? "—"})</button>
           <button type="button" class="pill-btn" id="btn-cal-high">Set HIGH/Wet (${state.calHigh ?? "—"})</button>
         </div>
-        ${state.calLow !== null && state.calHigh !== null ? `<div class="code-explain-box"><code>const int THRESHOLD = ${Math.round((state.calLow + state.calHigh) / 2)};</code> — paste this exact number in your code!</div>` : `<div class="muted-note" style="margin:0;font-size:11.5px">Slider ko dry/normal par rakh ke LOW aur wet/alert par rakh ke HIGH dabao.</div>`}
+        ${state.calLow !== null && state.calHigh !== null ? `<div class="code-explain-box"><code>${bp.codeLanguage === "python" ? `THRESHOLD = ${Math.round((state.calLow + state.calHigh) / 2)}` : `const int THRESHOLD = ${Math.round((state.calLow + state.calHigh) / 2)};`}</code> — paste this exact number in your code!</div>` : `<div class="muted-note" style="margin:0;font-size:11.5px">Slider ko dry/normal par rakh ke LOW aur wet/alert par rakh ke HIGH dabao.</div>`}
       </div>
       <div class="serial-log" id="serial-log">${state.sim.logs.slice(-6).map((l) => escapeHtml(l)).join("<br/>")}</div>`;
     drawOscilloscope($("sim-canvas"), state.sim.samples, sim);
@@ -775,7 +799,7 @@ function renderWorkbench() {
           </div>
           <div>
             <div style="font-size:15px;font-weight:800">Grade ${audit.grade} — ${audit.score >= 85 ? "Exhibition Safe" : "Review Warnings"}</div>
-            <div class="muted-note" style="margin:3px 0 0">${audit.isSoftware ? "Web Security & Key-Leak Audit" : `Est. Peak Current: ~${audit.totalCurrentMa} mA · Logic: ${bp.logicVoltage || "5V"}`}</div>
+            <div class="muted-note" style="margin:3px 0 0">${audit.isSoftware ? "Web Security & Key-Leak Audit" : `Est. Peak Current: ~${escapeHtml(audit.totalCurrentMa)} mA · Logic: ${escapeHtml(bp.logicVoltage || "5V")}`}</div>
           </div>
         </div>
       </div>
@@ -906,7 +930,12 @@ function renderSettingsModal() {
           <option value="dark" ${state.prefs.theme === "dark" ? "selected" : ""}>Midnight Bench (Dark)</option>
         </select>
       </div>
-      ${state.cloudHealth.requiresAccessCode ? `<div class="field-group"><label class="field-label" for="pref-pin">Lab Access Code (if required by owner)</label><input id="pref-pin" type="password" class="field-input" value="${escapeHtml(state.accessCode)}" placeholder="Optional class PIN" /></div>` : ""}`;
+      ${state.cloudHealth.requiresAccessCode ? `<div class="field-group"><label class="field-label" for="pref-pin">Lab Access Code (if required by owner)</label><input id="pref-pin" type="password" class="field-input" value="${escapeHtml(state.accessCode)}" placeholder="Optional class PIN" /></div>` : ""}
+      <div class="card danger" style="margin-top:14px">
+        <div class="card-title">Privacy &amp; Data</div>
+        <p class="muted-note" style="margin:0 0 8px;font-size:12px"><a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms.html" target="_blank" rel="noopener">Terms &amp; Community Rules</a></p>
+        <button type="button" class="pill-btn" id="btn-delete-all-data" style="color:#be123c;border-color:#fda4af">🗑 Delete All My Data</button>
+      </div>`;
     return;
   }
 
@@ -1050,6 +1079,7 @@ async function handleSend(overrideText = null) {
   if ((!text && attachments.length === 0) || state.busy) return;
 
   const thread = getActiveThread();
+  const targetThreadId = thread.id;
   const displayTitle = text || (attachments[0]?.name ? `📎 ${attachments[0].name}` : "New Project Idea");
   thread.messages.push({
     id: `m_${Date.now()}_u`,
@@ -1083,6 +1113,7 @@ async function handleSend(overrideText = null) {
     ownedPartIds: state.ownedPartIds,
     signal: state.streamAbort.signal,
     onChunk: (partial) => {
+      if (state.activeThreadId !== targetThreadId) return;
       const bubble = $("live-stream-bubble");
       if (bubble) {
         bubble.classList.add("streaming-bubble");
@@ -1093,29 +1124,35 @@ async function handleSend(overrideText = null) {
     },
   });
 
-  thread.messages.push({
-    id: `m_${Date.now()}_a`,
-    role: "assistant",
-    content: res.reply,
-    suggestions: Array.isArray(res.suggestions) && res.suggestions.length ? res.suggestions : undefined,
-    modeLabel: res.modeLabel,
-    timestamp: Date.now(),
-  });
-  if (res.blueprint) {
-    const changed = !thread.blueprint || thread.blueprint.id !== res.blueprint.id;
-    thread.blueprint = res.blueprint;
-    if (changed) {
-      thread.title = res.blueprint.title;
-      syncSimToBlueprint(res.blueprint);
-      state.highlightModId = null;
-      state.wireStepIdx = -1;
+  // Always write back to the original thread ONLY if it still exists
+  const targetThread = state.threads.find((t) => t.id === targetThreadId);
+  if (targetThread && !res.aborted) {
+    targetThread.messages.push({
+      id: `m_${Date.now()}_a`,
+      role: "assistant",
+      content: res.reply,
+      suggestions: Array.isArray(res.suggestions) && res.suggestions.length ? res.suggestions : undefined,
+      modeLabel: res.modeLabel,
+      timestamp: Date.now(),
+    });
+    if (res.blueprint) {
+      const changed = !targetThread.blueprint || targetThread.blueprint.id !== res.blueprint.id;
+      targetThread.blueprint = res.blueprint;
+      if (changed) {
+        targetThread.title = res.blueprint.title;
+        if (state.activeThreadId === targetThreadId) {
+          syncSimToBlueprint(res.blueprint);
+          resetProjectLocalState();
+        }
+      }
     }
+    targetThread.updatedAt = Date.now();
   }
-  thread.updatedAt = Date.now();
   state.busy = false;
   state.streamAbort = null;
   $("btn-stop")?.classList.add("hidden");
   $("btn-send")?.classList.remove("hidden");
+  updateSendButton();
   persist();
   renderAll();
 }
@@ -1127,7 +1164,7 @@ function initVoiceInput() {
   btn.classList.remove("hidden");
   btn.addEventListener("click", () => {
     const rec = new SR();
-    rec.lang = state.prefs.language === "hinglish" ? "en-IN" : "en-US";
+    rec.lang = state.prefs.language === "hindi" ? "hi-IN" : state.prefs.language === "hinglish" ? "en-IN" : "en-US";
     rec.interimResults = false;
     rec.onstart = () => showToast("Listening… speak your project idea!");
     rec.onresult = (e) => {
@@ -1278,7 +1315,10 @@ function bindEvents() {
       const id = delBtn.dataset.del;
       state.threads = state.threads.filter((t) => t.id !== id);
       if (!state.threads.length) state.threads = [newThread()];
-      if (state.activeThreadId === id) state.activeThreadId = state.threads[0].id;
+      if (state.activeThreadId === id) {
+        state.activeThreadId = state.threads[0].id;
+        resetProjectLocalState();
+      }
       persist();
       renderAll();
       return;
@@ -1287,8 +1327,8 @@ function bindEvents() {
     if (row) {
       state.activeThreadId = row.dataset.tid;
       const t = getActiveThread();
+      resetProjectLocalState();
       if (t.blueprint) syncSimToBlueprint(t.blueprint);
-      state.highlightModId = null;
       renderAll();
       closeMobileSidebar();
     }
@@ -1384,16 +1424,26 @@ function bindEvents() {
       const thread = getActiveThread();
       const idx = thread.messages.findIndex((x) => x.id === regenBtn.dataset.regenMsg);
       if (idx > 0) {
-        const prevUser = [...thread.messages.slice(0, idx)].reverse().find((x) => x.role === "user");
-        if (prevUser?.content) handleSend(`Isko doosre, aur bhi clear tareeke se samjhao: ${prevUser.content}`);
+        const prevUserIdx = thread.messages.slice(0, idx).map((m) => m.role).lastIndexOf("user");
+        if (prevUserIdx >= 0) {
+          const prompt = thread.messages[prevUserIdx].content;
+          // Remove old user+assistant pair cleanly so chat doesn't duplicate!
+          thread.messages = thread.messages.slice(0, prevUserIdx);
+          if (prompt) handleSend(prompt);
+        }
       }
       return;
     }
     const editBtn = e.target.closest("[data-edit-msg]");
-    if (editBtn) {
-      const m = getActiveThread().messages.find((x) => x.id === editBtn.dataset.editMsg);
+    if (editBtn && !state.busy) {
+      const thread = getActiveThread();
+      const idx = thread.messages.findIndex((x) => x.id === editBtn.dataset.editMsg);
+      const m = idx >= 0 ? thread.messages[idx] : null;
       if (m?.content) {
         $("composer-input").value = m.content;
+        thread.messages = thread.messages.slice(0, idx);
+        persist();
+        renderAll();
         $("composer-input").focus();
         updateSendButton();
         showToast("Edit your message & press Send!");
@@ -1513,7 +1563,13 @@ function bindEvents() {
     if (!bp) return;
     if (e.target.id === "wb-budget-slider") {
       state.budgetLimit = Number(e.target.value);
-      renderWorkbench();
+      const missing = Number(e.target.dataset.missing || 0);
+      const over = missing > state.budgetLimit;
+      const lbl = $("wb-budget-label");
+      if (lbl) {
+        lbl.textContent = `₹${state.budgetLimit} ${over ? "(Over!)" : "(Fits ✓)"}`;
+        lbl.style.color = over ? "#f43f5e" : "var(--emerald)";
+      }
       return;
     }
     if (e.target.id === "sim-slider") {
@@ -1535,10 +1591,13 @@ function bindEvents() {
       renderWorkbench();
     }
     if (e.target.dataset.stepIdx !== undefined) {
+      const wbBody = $("wb-body");
+      const savedScroll = wbBody ? wbBody.scrollTop : 0;
       thread.checkedSteps = thread.checkedSteps || {};
       thread.checkedSteps[e.target.dataset.stepIdx] = e.target.checked;
       persist();
       renderWorkbench();
+      if (wbBody) wbBody.scrollTop = savedScroll;
     }
   });
 
@@ -1651,6 +1710,19 @@ function bindEvents() {
       renderSettingsModal();
       showToast("Logged out. Local projects are still safe.");
     }
+    if (e.target.closest("#btn-delete-all-data")) {
+      await window.__jlCommunity?.deleteMyCommunityData();
+      try { localStorage.clear(); sessionStorage.clear(); } catch {}
+      state.threads = [newThread()];
+      state.activeThreadId = state.threads[0].id;
+      state.ownedPartIds = [...DEFAULT_OWNED_PARTS];
+      state.workbenchOpen = false;
+      resetProjectLocalState();
+      $("settings-modal").classList.add("hidden");
+      renderAll();
+      showToast("All local & Community data deleted.");
+      return;
+    }
     if (e.target.closest("#btn-clear-byok")) {
       state.byokKey = "";
       state.prefs.mode = "auto";
@@ -1686,30 +1758,38 @@ function bindEvents() {
     }
     if (e.key === "Escape") {
       document.querySelectorAll(".modal-backdrop:not(#profile-gate-modal)").forEach((m) => m.classList.add("hidden"));
+      window.__jlCommunity?.close();
     }
   });
 }
 
-// Check share URL hash on load
+// Check share URL hash on load (supports built-in, AI-generated, custom & converted blueprints!)
 function loadSharedProjectIfPresent() {
   const shared = decodeProjectShareHash(window.location.hash);
-  if (shared?.id && BLUEPRINTS[shared.id]) {
-    const bp = cloneBlueprint(BLUEPRINTS[shared.id]);
-    const t = newThread(bp.title);
-    t.blueprint = bp;
-    t.messages.push({
-      id: `m_shared`,
-      role: "assistant",
-      content: `Opened shared project **${bp.title}**! Open any tab in the Workbench to inspect wiring, ₹ BOM, Live Sim, and Safety Score.`,
-      modeLabel: "Shared Link",
-      timestamp: Date.now(),
-    });
-    state.threads.unshift(t);
-    state.activeThreadId = t.id;
-    state.workbenchOpen = true;
-    syncSimToBlueprint(bp);
-    history.replaceState(null, "", window.location.pathname + window.location.search);
+  if (!shared?.title) return false;
+  let bp = null;
+  if (Array.isArray(shared.components) && shared.components.length > 0) {
+    bp = cloneBlueprint(shared);
+  } else if (shared.id && BLUEPRINTS[shared.id]) {
+    bp = cloneBlueprint(BLUEPRINTS[shared.id]);
   }
+  if (!bp) return false;
+  const t = newThread(bp.title);
+  t.blueprint = bp;
+  t.messages.push({
+    id: `m_shared_${Date.now()}`,
+    role: "assistant",
+    content: `Opened shared project **${bp.title}**! Open any tab in the Workbench to inspect wiring, ₹ BOM, Live Sim, and Safety Score.`,
+    modeLabel: "Shared Link",
+    timestamp: Date.now(),
+  });
+  state.threads.unshift(t);
+  state.activeThreadId = t.id;
+  state.workbenchOpen = true;
+  syncSimToBlueprint(bp);
+  persist();
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+  return true;
 }
 
 async function boot() {
@@ -1781,7 +1861,14 @@ async function boot() {
     });
   }
 
+  // Skip button lets offline students, shared links & Play Store reviewers explore without friction
+  $("pg-skip-btn")?.addEventListener("click", () => {
+    gateModal?.classList.add("hidden");
+    showToast("Exploring offline — tap 👥 Community anytime to go online!");
+  });
+
   renderAll();
+  const openedShared = state.threads[0]?.messages?.[0]?.modeLabel === "Shared Link";
   const [health, auth] = await Promise.all([probeCloudHealth(), fetchAuthState()]);
   state.cloudHealth = health;
   if (auth?.authenticated && auth?.user) {
@@ -1791,7 +1878,7 @@ async function boot() {
   }
   if (community.isProfileComplete()) {
     community.startPresenceLoop();
-  } else {
+  } else if (!openedShared && navigator.onLine !== false) {
     gateModal?.classList.remove("hidden");
     setTimeout(() => $("pg-name")?.focus(), 120);
   }

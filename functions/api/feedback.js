@@ -85,14 +85,21 @@ export async function onRequestPost(context) {
 
   if (env?.FEEDBACK_WEBHOOK_URL && /^https:\/\//i.test(String(env.FEEDBACK_WEBHOOK_URL))) {
     try {
-      await fetch(String(env.FEEDBACK_WEBHOOK_URL), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          content: `[JugaadLab ${record.type.toUpperCase()}] ${record.message}${record.contact ? ` (from: ${record.contact})` : ""}`,
-          record,
-        }),
-      });
+      const ac = new AbortController();
+      const t = setTimeout(() => ac.abort(), 5000);
+      try {
+        await fetch(String(env.FEEDBACK_WEBHOOK_URL), {
+          method: "POST",
+          signal: ac.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            content: `[JugaadLab ${record.type.toUpperCase()}] ${record.message}${record.contact ? ` (from: ${record.contact})` : ""}`,
+            record,
+          }),
+        });
+      } finally {
+        clearTimeout(t);
+      }
       if (savedTo === "log") savedTo = "webhook";
     } catch {
       // Keep non-fatal so student always sees confirmation

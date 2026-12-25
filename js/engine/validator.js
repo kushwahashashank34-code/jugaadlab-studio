@@ -37,6 +37,8 @@ export function analyzeCircuitSafety(blueprint) {
 
   const mcu = blueprint.mcu || "arduino-uno";
   const isEsp32 = mcu === "esp32";
+  const isPi = mcu === "raspberry-pi";
+  const is3v3 = isEsp32 || isPi || blueprint.logicVoltage === "3.3V";
   const wiring = blueprint.wiring || [];
   const components = blueprint.components || [];
 
@@ -68,8 +70,9 @@ export function analyzeCircuitSafety(blueprint) {
     }
   }
 
-  // 2. Check ESP32 3.3V logic vs 5V sensor hazard
-  if (isEsp32) {
+  // 2. Check 3.3V logic vs 5V sensor hazard (ESP32 & Raspberry Pi Pico)
+  if (is3v3) {
+    const boardLabel = isPi ? "Raspberry Pi Pico" : "ESP32";
     const fiveVSensors = components.filter(
       (c) => /mq-|hc-?sr04|ultrasonic|soil|flame/i.test(c.name) && c.category !== "addon"
     );
@@ -79,27 +82,29 @@ export function analyzeCircuitSafety(blueprint) {
       score -= 25;
       issues.push({
         level: "error",
-        title: "ESP32 3.3V Logic Over-Voltage Risk",
-        detail: `${fiveVSensors[0].name} runs on 5V and can fry an ESP32 GPIO. Insert a 1kΩ + 2kΩ voltage divider on the signal line!`,
+        title: `${boardLabel} 3.3V Logic Over-Voltage Risk`,
+        detail: `${fiveVSensors[0].name} runs on 5V and can fry a ${boardLabel} GPIO. Insert a 1kΩ + 2kΩ voltage divider on the signal line!`,
       });
     } else if (fiveVSensors.length > 0 && hasDivider) {
       issues.push({
         level: "pass",
         title: "3.3V Voltage Divider Detected",
-        detail: "5V sensor signal is stepped down safely for ESP32 GPIO pins.",
+        detail: `5V sensor signal is stepped down safely for ${boardLabel} GPIO pins.`,
       });
     }
 
-    // Check ADC2 clash with Wi-Fi
-    const adc2Pins = ["GPIO0", "GPIO2", "GPIO4", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO25", "GPIO26", "GPIO27"];
-    for (const [pin] of pinUsage.entries()) {
-      if (adc2Pins.includes(pin) && /analog|adc|sensor/i.test(JSON.stringify(wiring))) {
-        score -= 10;
-        issues.push({
-          level: "warn",
-          title: `Check ADC2 Pin (${pin}) with Wi-Fi`,
-          detail: "ESP32 ADC2 pins fail when Wi-Fi is active. Prefer ADC1 pins (GPIO32–GPIO39) for analog sensors.",
-        });
+    // Check ADC2 clash with Wi-Fi ONLY on ESP32 and ONLY on analog-labelled wires
+    if (isEsp32) {
+      const adc2Pins = ["GPIO0", "GPIO2", "GPIO4", "GPIO12", "GPIO13", "GPIO14", "GPIO15", "GPIO25", "GPIO26", "GPIO27"];
+      for (const [pin, users] of pinUsage.entries()) {
+        if (adc2Pins.includes(pin) && /analog|adc|\bao\b/i.test(users.join(" "))) {
+          score -= 10;
+          issues.push({
+            level: "warn",
+            title: `Check ADC2 Pin (${pin}) with Wi-Fi`,
+            detail: "ESP32 ADC2 pins fail when Wi-Fi is active. Prefer ADC1 pins (GPIO32–GPIO39) for analog sensors.",
+          });
+        }
       }
     }
   }
@@ -119,8 +124,8 @@ export function analyzeCircuitSafety(blueprint) {
     .filter((c) => c.category !== "addon")
     .reduce((sum, c) => sum + Number(c.currentMa || 0), 0);
   const hasHighLoad = components.some((c) => /motor|pump|servo|relay|l298n/i.test(c.name) && c.category !== "addon");
-  const hasExtPower = components.some((c) => /battery|power\s*bank|18650|supply/i.test(c.name)) ||
-    (blueprint.diagramModules || []).some((m) => m.role === "power");
+  const hasExtPower = components.some((c) => /battery|power\s*bank|18650|supply|adapter/i.test(c.name)) ||
+    (blueprint.diagramModules || []).some((m) => m.role === "power" && !/\busb\b/i.test(m.label || ""));
   const hasCommonGnd = wiring.some((w) => /common\s*gnd|gnd/i.test(`${w.note || ""} ${w.fromPin || ""} ${w.toPin || ""}`));
 
   if (hasHighLoad && !hasExtPower) {

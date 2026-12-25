@@ -117,7 +117,7 @@ export function renderToolsModal(state, activeTool, { onSelectProject, onPromptS
         <div class="field-group"><label class="field-label">Battery Capacity (mAh)</label><input id="tm-bat-cap" type="number" min="100" step="100" class="field-input" value="${b.cap}" /></div>
         <div class="field-group"><label class="field-label">Circuit Load (mA)</label><input id="tm-bat-load" type="number" min="10" step="10" class="field-input" value="${b.load}" /></div>
       </div>
-      <div class="card success">
+      <div class="card success" id="tm-bat-result">
         <div style="font-size:24px;font-weight:800;color:var(--emerald)">⏱ ~${escapeHtml(out.label)}</div>
         <div class="muted-note" style="margin:6px 0 0"><strong>Recommended Supply:</strong> ${escapeHtml(out.recommendedSupply)}</div>
         <div class="muted-note" style="margin:4px 0 0"><strong>Wire Size:</strong> ${escapeHtml(out.suggestedWireAwg)} (80% real-world efficiency assumed)</div>
@@ -134,7 +134,7 @@ export function renderToolsModal(state, activeTool, { onSelectProject, onPromptS
         <div class="field-group"><label class="field-label">Width (cm)</label><input id="tm-box-w" type="number" min="3" max="40" class="field-input" value="${d.w}" /></div>
         <div class="field-group"><label class="field-label">Height (cm)</label><input id="tm-box-h" type="number" min="2" max="25" class="field-input" value="${d.h}" /></div>
       </div>
-      <div>${svg}</div>
+      <div id="tm-box-svg-wrap">${svg}</div>
       <div style="margin-top:10px;display:flex;justify-content:flex-end">
         <button type="button" class="btn-primary" id="tm-dl-box-svg">⬇ Download Cutout SVG</button>
       </div>`;
@@ -269,7 +269,14 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
         cap: Number(document.getElementById("tm-bat-cap")?.value || 2000),
         load: Number(document.getElementById("tm-bat-load")?.value || 250),
       };
-      onUpdate();
+      // Patch ONLY the output card — keeps mobile keyboard open!
+      const out = calcBatteryRuntime(state.toolBattery.cap, state.toolBattery.load);
+      const resEl = document.getElementById("tm-bat-result");
+      if (resEl) {
+        resEl.innerHTML = `<div style="font-size:24px;font-weight:800;color:var(--emerald)">⏱ ~${escapeHtml(out.label)}</div>
+          <div class="muted-note" style="margin:6px 0 0"><strong>Recommended Supply:</strong> ${escapeHtml(out.recommendedSupply)}</div>
+          <div class="muted-note" style="margin:4px 0 0"><strong>Wire Size:</strong> ${escapeHtml(out.suggestedWireAwg)} (80% real-world efficiency assumed)</div>`;
+      }
     }
     if (e.target.id === "tm-box-l" || e.target.id === "tm-box-w" || e.target.id === "tm-box-h") {
       state.toolBox = {
@@ -277,7 +284,9 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
         w: Number(document.getElementById("tm-box-w")?.value || 8),
         h: Number(document.getElementById("tm-box-h")?.value || 5),
       };
-      onUpdate();
+      const bp = state.threads.find((t) => t.id === state.activeThreadId)?.blueprint || null;
+      const wrap = document.getElementById("tm-box-svg-wrap");
+      if (wrap) wrap.innerHTML = buildEnclosureSvg(state.toolBox.l, state.toolBox.w, state.toolBox.h, bp?.title || "Project Box");
     }
   });
 
@@ -318,10 +327,12 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
       const svgEl = document.getElementById("JL-box-svg");
       if (svgEl) {
         const blob = new Blob([svgEl.outerHTML], { type: "image/svg+xml" });
+        const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
+        a.href = url;
         a.download = "jugaadlab_box_cutout.svg";
         a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
         onToast("Box cutout SVG downloaded!");
       }
     }
@@ -344,14 +355,14 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
       outEl.innerHTML = `<div class="muted-note">Analyzing error…</div>`;
       try {
         const reply = await askAiOnce({
-          settings: { ...state.prefs, accessCode: state.accessCode },
+          settings: { ...state.prefs, byokKey: state.byokKey, accessCode: state.accessCode },
           cloudHealth: state.cloudHealth,
-          systemPrompt: `You are a helpful Arduino/Python/JS debugger for students. Reply in clear ${state.prefs.language === "english" ? "English" : "Hinglish"}. Explain WHAT caused the error, HOW to fix it step by step, and show the corrected snippet.`,
+          systemPrompt: `You are a helpful Arduino/Python/JS debugger for students. Reply in clear ${state.prefs.language === "hindi" ? "Hindi (Devanagari)" : state.prefs.language === "english" ? "English" : "Hinglish"}. Explain WHAT caused the error, HOW to fix it step by step, and show the corrected snippet.`,
           userMessage: txt,
         });
         state.toolErrorReply = reply;
-      } catch {
-        state.toolErrorReply = parseErrorOffline(txt);
+      } catch (err) {
+        state.toolErrorReply = `> _Offline quick check (${err?.message || "AI unavailable"}):_\n\n${parseErrorOffline(txt)}`;
       }
       onUpdate();
     }
@@ -361,7 +372,7 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
       state.toolVivaFeedback = "";
       try {
         const q = await askAiOnce({
-          settings: { ...state.prefs, accessCode: state.accessCode },
+          settings: { ...state.prefs, byokKey: state.byokKey, accessCode: state.accessCode },
           cloudHealth: state.cloudHealth,
           systemPrompt: "You are a friendly science exhibition judge. Ask EXACTLY ONE practical viva question (under 25 words) about this student project. No preamble.",
           userMessage: `Project: ${bp?.title || "Arduino Smart Project"} (${bp?.projectBrief || "basic sensor automation"})`,
@@ -380,16 +391,16 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
       resEl.innerHTML = `<div class="muted-note">Judge checking answer…</div>`;
       try {
         const fb = await askAiOnce({
-          settings: { ...state.prefs, accessCode: state.accessCode },
+          settings: { ...state.prefs, byokKey: state.byokKey, accessCode: state.accessCode },
           cloudHealth: state.cloudHealth,
-          systemPrompt: `You are a fair, encouraging science exhibition judge. Grade the student's answer out of 10 (bold **Score: X/10**), praise what's right, and give 1-2 short tips in ${state.prefs.language === "english" ? "English" : "Hinglish"} to impress real judges.`,
+          systemPrompt: `You are a fair, encouraging science exhibition judge. Grade the student's answer out of 10 (bold **Score: X/10**), praise what's right, and give 1-2 short tips in ${state.prefs.language === "hindi" ? "Hindi (Devanagari)" : state.prefs.language === "english" ? "English" : "Hinglish"} to impress real judges.`,
           userMessage: `Question: ${state.toolVivaQ}\nStudent Answer: ${ans}`,
         });
         state.toolVivaFeedback = fb;
-      } catch {
-        state.toolVivaFeedback = `**Score: 7/10** — Achhi koshish! Jawab me sensor ka exact naam, power safety, aur 1 real-life use zaroor bolo.`;
+      } catch (err) {
+        state.toolVivaFeedback = `⚠️ **Judge AI abhi offline hai** (${err?.message || "check connection"}).\n\nSelf-check tip: Apne jawab me sensor ka naam, power safety, aur 1 real-life use zaroor include karo!`;
       }
-      onUpdate();
+      if (resEl) resEl.innerHTML = `<div class="card success">${renderMarkdown(state.toolVivaFeedback)}</div>`;
     }
 
     if (e.target.closest("#tm-dl-poster")) {

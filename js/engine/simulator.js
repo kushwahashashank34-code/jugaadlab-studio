@@ -21,7 +21,7 @@ export function evaluateSimState(sim, sensorValue, secondaryOk, blueprintId = nu
     ? formatter(sensorValue, secondaryOk)
     : [
         `VAL: ${sensorValue}${sim.unit || ""}`,
-        faultOverride ? "SAFETY ALERT!" : active ? "TRIGGER: ON" : "STATE: READY",
+        faultOverride ? "SAFETY OVERRIDE!" : active ? "TRIGGER: ON" : "STATE: READY",
         `TH: ${sim.threshold}`,
       ];
   const servoAngle = sim.outputs?.servoLabel ? (active ? 100 : 10) : null;

@@ -83,7 +83,7 @@ function detectsCodeRequest(text) {
 }
 
 function detectsSuggestionRequest(text) {
-  return /\b(suggest|suggestions|ideas?|options?|batao\s+\d|list\s+\d|give\s+(me\s+)?\d|kya\s+banay|recommend|kaunse\s+project|competition|hackathon|inspire|atl)\b/i.test(String(text || ""));
+  return /\b(suggest|suggestions|ideas?|batao\s+\d|list\s+\d|give\s+(me\s+)?\d|kya\s+banay|recommend\s+\d|kaunse\s+project|hackathon|inspire\s+awards?|atl\s+marathon)\b/i.test(String(text || ""));
 }
 
 function detectsProjectChange(text, currentBp) {
@@ -105,6 +105,8 @@ function buildSystemPrompt(settings, ownedPartIds, userMessage, currentBp) {
     : settings.language === "hinglish"
     ? "Reply in natural, friendly, clear Hinglish (Hindi in Roman script + easy English tech words). Be genuinely helpful like a top mentor and senior engineer."
     : "Reply in clear, friendly, high-quality English like a top mentor and senior engineer.";
+
+  const mathRule = "Write formulas using clean plain Unicode symbols (like V = I × R, Ω, °, ±, √) instead of raw LaTeX ($...$ or \\frac).";
 
   const depth = settings.depth || "smart";
   const lengthRule = depth === "quick"
@@ -145,6 +147,7 @@ Ensure every component, wire, diagram module, code snippet, simulator slider, an
   return `You are JugaadLab Mentor — an expert, encouraging, world-class STEM, electronics, robotics, coding & general learning mentor for students.
 NEVER refuse a valid topic switch: students can ask about ANY project, coding error, science concept, exam question, or everyday curiosity inside the same chat, and you always answer warmly and thoroughly.
 ${langRule}
+${mathRule}
 ${currentProjectLine}
 Student's Lab Kit (already owned): ${ownedLabels}.
 ${lengthRule}
@@ -183,7 +186,7 @@ function hydrateAiBlueprint(candidate, fallbackBase) {
       },
       oledTitle,
       formatOled: (v, sec) => {
-        if (!sec) return ["STANDBY", "Guard OFF", "Outputs Safe"];
+        if (!sec) return ["GUARD OVERRIDE!", "Check Safety", "Manual Review"];
         const on = compare === "lt" ? v <= threshold : v >= threshold;
         return [`${v}${unit}`, on ? "STATE: ACTIVE" : "STATE: NORMAL", `Thr: ${threshold}${unit}`];
       },
@@ -226,8 +229,15 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
   }
 
   const systemPrompt = buildSystemPrompt(settings, ownedPartIds, effectiveMessage, thread.blueprint);
-  // Expanded 20-message memory (remembers context across long conversations!)
-  const history = (thread.messages || []).slice(-20).map((m) => ({ role: m.role, content: m.content }));
+  // BUG FIX: exclude the just-pushed user message (duplicate!), error banners & stopped notes from LLM history!
+  const rawHistory = (thread.messages || []).slice(0);
+  if (rawHistory.length && rawHistory[rawHistory.length - 1].role === "user" && rawHistory[rawHistory.length - 1].content === userMessage) {
+    rawHistory.pop();
+  }
+  const history = rawHistory
+    .filter((m) => m && m.content && !String(m.content).startsWith("> ⚠️ AI abhi connect nahi hua") && m.content !== "_(Generation stopped.)_")
+    .slice(-20)
+    .map((m) => ({ role: m.role, content: m.content }));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 45000);
   if (signal) {
@@ -359,23 +369,25 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
       label = "";
     }
 
-    const jsonMatch = text.match(/```json\s*([\s\S]*?)```/i);
+    // Parse the LAST ```json blueprint block (avoids grabbing an example JSON earlier in the reply!)
+    const allJsonBlocks = [...text.matchAll(/```json\s*([\s\S]*?)```/gi)];
     let parsedBlueprint = null;
     let cleanReply = text;
-    if (jsonMatch) {
-      cleanReply = text.replace(jsonMatch[0], "").trim();
+    if (allJsonBlocks.length > 0) {
+      const lastBlock = allJsonBlocks[allJsonBlocks.length - 1];
       try {
-        const candidate = JSON.parse(jsonMatch[1]);
+        const candidate = JSON.parse(lastBlock[1]);
         if (candidate?.title && Array.isArray(candidate.components)) {
-          const fallback = buildCustomBlueprint(candidate.title || userMessage);
+          const fallback = buildCustomBlueprint(candidate.title || effectiveMessage);
           parsedBlueprint = hydrateAiBlueprint(candidate, fallback);
+          cleanReply = (text.slice(0, lastBlock.index) + text.slice(lastBlock.index + lastBlock[0].length)).trim();
         }
       } catch {
         parsedBlueprint = null;
       }
     }
-    // Strip any dangling/unclosed ```json block so raw JSON never leaks into chat
-    cleanReply = cleanReply.replace(/```json[\s\S]*$/i, "").trim();
+    // Strip any dangling/unclosed ```json block at the end so raw JSON never leaks into chat
+    cleanReply = cleanReply.replace(/```json\s*\{[\s\S]*$/i, "").trim();
 
     // Parse interactive clickable suggestion cards (explicit ```suggestions OR auto-detected list!)
     const extracted = extractSuggestions(cleanReply);
@@ -413,7 +425,7 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
         modeLabel: "",
       };
     }
-    const fallback = runOfflineMentor(thread, userMessage, ownedPartIds, settings.language === "hindi" ? "hinglish" : settings.language);
+    const fallback = runOfflineMentor(thread, effectiveMessage, ownedPartIds, settings.language === "hindi" ? "hinglish" : settings.language);
     const reason = err?.name === "AbortError" ? "Timed out" : (err?.message || "Network error");
     return {
       ...fallback,
@@ -427,19 +439,49 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
 
 /**
  * Standalone one-shot AI call used by Maker Tools (Error Fixer, Circuit Doctor,
- * Live Viva Judge, Code Line Teacher, Idea Generator).
+ * Live Viva Judge, Code Line Teacher, Idea Generator). Supports both Proxy AND BYOK!
  */
 export async function askAiOnce({ settings, cloudHealth, systemPrompt, userMessage, attachments = [] }) {
   const useProxy = settings.mode === "auto" && cloudHealth?.configured;
-  if (!useProxy) throw new Error("AI offline — please connect Cloud AI first.");
-  const headers = { "Content-Type": "application/json" };
-  if (settings.accessCode?.trim()) headers["X-Access-Code"] = settings.accessCode.trim();
-  const res = await fetch("/api/chat", {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ systemPrompt, history: [], userMessage, attachments }),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-  return data.text || "";
+  const useByok = settings.mode === "byok" && Boolean(settings.byokKey?.trim());
+  if (useProxy) {
+    const headers = { "Content-Type": "application/json" };
+    if (settings.accessCode?.trim()) headers["X-Access-Code"] = settings.accessCode.trim();
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ systemPrompt, history: [], userMessage, attachments }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data.text || "";
+  }
+  if (useByok) {
+    const endpoint = settings.byokProvider === "groq"
+      ? "https://api.groq.com/openai/v1/chat/completions"
+      : settings.byokProvider === "openrouter"
+      ? "https://openrouter.ai/api/v1/chat/completions"
+      : null;
+    if (endpoint) {
+      const model = (settings.byokModel || (settings.byokProvider === "groq" ? "llama-3.3-70b-versatile" : "meta-llama/llama-3.3-70b-instruct:free")).trim();
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${settings.byokKey.trim()}` },
+        body: JSON.stringify({ model, messages: [{ role: "system", content: systemPrompt }, { role: "user", content: userMessage }] }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      return data?.choices?.[0]?.message?.content || "";
+    }
+    const model = (settings.byokModel || "gemini-2.5-flash").trim();
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": settings.byokKey.trim() },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: systemPrompt }] }, contents: [{ role: "user", parts: [{ text: userMessage }] }] }),
+    });
+    if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
+    const data = await res.json();
+    return (data?.candidates?.[0]?.content?.parts || []).map((p) => p?.text || "").join("");
+  }
+  throw new Error("AI offline — please connect Cloud AI first.");
 }

@@ -205,7 +205,10 @@ export async function onRequestMe(context) {
 
 export async function onRequestLogout(context) {
   const { request, env } = context;
-  const { headers } = buildCorsHeaders(request, env);
+  const { headers, allowed } = buildCorsHeaders(request, env);
+  if (!allowed) {
+    return new Response(JSON.stringify({ error: "Origin not allowed." }), { status: 403, headers });
+  }
   const isHttps = new URL(request.url).protocol === "https:";
   return new Response(JSON.stringify({ ok: true }), {
     status: 200,

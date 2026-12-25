@@ -56,7 +56,7 @@ export function openPrintableReport(blueprint, ownedPartIds = []) {
 <h2>1. Project Brief</h2><p>${escapeHtml(blueprint.projectBrief)}</p>
 <h2>2. Bill of Materials (Total Core ₹${bom.totalCoreInr} · Remaining ₹${bom.missingToBuyInr})</h2>
 <table><tr><th>Component</th><th>Qty</th><th>Status</th><th>Est. Cost</th><th>Purpose</th></tr>
-${bom.rows.map((r) => `<tr><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.qty)}</td><td><span class="badge ${r.category === "addon" ? "addon" : r.owned ? "ok" : "miss"}">${r.category === "addon" ? "ADD-ON" : r.owned ? "OWNED" : "BUY"}</span></td><td>₹${r.costInr}</td><td>${escapeHtml(r.purpose)}</td></tr>`).join("")}
+${bom.rows.map((r) => `<tr><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.qty)}</td><td><span class="badge ${r.category === "addon" ? "addon" : r.owned ? "ok" : "miss"}">${r.category === "addon" ? "ADD-ON" : r.owned ? "OWNED" : "BUY"}</span></td><td>₹${escapeHtml(r.costInr)}</td><td>${escapeHtml(r.purpose)}</td></tr>`).join("")}
 </table>
 <h2>3. Auto-Layout Schematic Diagram</h2><div class="diagram">${svg}</div>
 <h2>4. Safety &amp; Smoke-Prevention Checklist</h2>
@@ -80,11 +80,33 @@ ${(blueprint.vivaQA || []).map((q) => `<p><strong>Q: ${escapeHtml(q.question)}</
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
-/** Encodes a compact shareable project URL hash (zero backend database!). */
+/** Encodes a full compact shareable project URL hash (works for AI, custom & converted builds too!). */
 export function encodeProjectShareUrl(blueprint) {
   try {
-    const payload = { id: blueprint.id, title: blueprint.title, mcu: blueprint.mcu, brief: blueprint.projectBrief };
-    const bytes = new TextEncoder().encode(JSON.stringify(payload));
+    const compact = {
+      id: blueprint.id,
+      title: blueprint.title,
+      domain: blueprint.domain,
+      mcu: blueprint.mcu,
+      logicVoltage: blueprint.logicVoltage,
+      difficulty: blueprint.difficulty,
+      estimatedTime: blueprint.estimatedTime,
+      projectBrief: blueprint.projectBrief,
+      components: (blueprint.components || []).slice(0, 14),
+      substitutes: (blueprint.substitutes || []).slice(0, 6),
+      safetyWarnings: (blueprint.safetyWarnings || []).slice(0, 6),
+      diagramModules: (blueprint.diagramModules || []).slice(0, 10),
+      wiring: (blueprint.wiring || []).slice(0, 14),
+      codeLanguage: blueprint.codeLanguage || "cpp",
+      code: String(blueprint.code || "").slice(0, 2600),
+      setupSteps: (blueprint.setupSteps || []).slice(0, 8),
+      realLifeUses: (blueprint.realLifeUses || []).slice(0, 5),
+      vivaQA: (blueprint.vivaQA || []).slice(0, 5),
+      simulator: blueprint.simulator
+        ? { ...blueprint.simulator, formatOled: undefined }
+        : null,
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(compact));
     let bin = "";
     bytes.forEach((b) => { bin += String.fromCharCode(b); });
     const b64 = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");

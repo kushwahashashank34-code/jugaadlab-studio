@@ -274,7 +274,7 @@ export function runOfflineMentor(thread, userMessage, ownedPartIds = [], languag
 
   const isFollowupMissing = /\b(miss|ghat|nahi|jugaad|substit|alternative|price|cost|budget|kharcha|rupee|bom)\b/i.test(q);
   const isFollowupCode = /\b(code|fast|millis|delay|wire|wiring|pin|connect|setup|debug|error|reset)\b/i.test(q);
-  const isFollowupApi = /\b(api|key|upi|cloudflare|deploy|env|proxy|server|secret|hosting)\b/i.test(q);
+  const isFollowupApi = /\b(api\s*key|cloudflare|deploy|env\s*var|proxy|secret\s*key|hosting)\b/i.test(q);
 
   if (isFollowupApi) {
     const reply =

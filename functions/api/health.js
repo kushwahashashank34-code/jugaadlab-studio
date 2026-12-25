@@ -32,8 +32,8 @@ export function buildCorsHeaders(request, env = {}) {
   const headers = {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-    "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, X-Access-Code",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, X-Access-Code, X-Community-Token",
   };
   if (origin && allowed) {
     headers["Access-Control-Allow-Origin"] = origin;

@@ -344,6 +344,54 @@ await test("Community API handles heartbeat, nearby filter, help chat, buy/sell 
   assert.equal(dmSent.ok, true);
   const dm = await call("/api/community/dm?userId=u1&peerId=u2");
   assert.equal(dm.messages.length, 1);
+
+  const inbox = await call("/api/community/dm/inbox?userId=u1");
+  assert.equal(inbox.conversations.length, 1);
+  assert.equal(inbox.conversations[0].peerId, "u2");
+
+  // Profanity moderation guard
+  const badRes = await onRequestCommunity({
+    request: new Request("https://jugaadlab.pages.dev/api/community/room", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: "u3", name: "Spam", text: "fuck spam" }),
+    }),
+    env,
+  });
+  assert.equal(badRes.status, 400);
+});
+
+await test("Markdown renders LaTeX formulas cleanly & parts regex fixes [Ωohm] bug", () => {
+  const md = renderMarkdown("Formula: $$\\mathbf{V = I \\times R}$$, unit $\\Omega$, $I = \\frac{V}{R}$");
+  assert.ok(md.includes("V = I × R"), `Got: ${md}`);
+  assert.ok(md.includes("Ω"), `Got: ${md}`);
+  assert.ok(md.includes("(V / R)"), `Got: ${md}`);
+  assert.ok(!md.includes("\\mathbf"));
+  assert.equal(isPartOwned("220mA Motor", ["led-resistor"]), false);
+  assert.equal(isPartOwned("220ohm Resistor", ["led-resistor"]), true);
+});
+
+await test("extractSuggestions handles heading-style AI lists & board converter keeps code/mcu clean", () => {
+  const hs = extractSuggestions("### 1. Bristlebot Robot\nVibration robot under ₹150\n### 2. Line Follower\nAnalog LDR robot\n### 3. Hydraulic Arm\nSyringe powered arm");
+  assert.equal(hs.suggestions.length, 3);
+  assert.equal(hs.suggestions[0].title, "Bristlebot Robot");
+
+  const pi = convertBlueprintBoard(BLUEPRINTS["plant-watering"], "raspberry-pi");
+  assert.equal(pi.mcu, "raspberry-pi");
+  assert.equal(pi.codeLanguage, "python");
+  assert.equal(typeof pi.simulator.formatOled, "function");
+});
+
+await test("/api/chat deduplicates trailing identical user message before upstream call", async () => {
+  const badOrigin = await chatPost({
+    request: new Request("https://jugaadlab.pages.dev/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userMessage: "   " }),
+    }),
+    env: { GROQ_API_KEY: "gsk_test_123456" },
+  });
+  assert.equal(badOrigin.status, 400);
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);

@@ -39,8 +39,53 @@ function formatInline(raw) {
   return text;
 }
 
+/** Converts common LLM LaTeX math (e.g. $$\mathbf{V = I \times R}$$, $\Omega$, \frac{V}{R}) to crisp readable Unicode. */
+function cleanLatex(raw) {
+  const convertExpr = (expr) =>
+    String(expr || "")
+      .replace(/\\(?:mathbf|mathrm|text|textit|textbf|operatorname)\{([^}]*)\}/g, "$1")
+      .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1 / $2)")
+      .replace(/\\sqrt\{([^}]*)\}/g, "√($1)")
+      .replace(/\\times/g, "×")
+      .replace(/\\cdot/g, "·")
+      .replace(/\\div/g, "÷")
+      .replace(/\\Omega/g, "Ω")
+      .replace(/\\omega/g, "ω")
+      .replace(/\\mu/g, "µ")
+      .replace(/\\pi/g, "π")
+      .replace(/\\theta/g, "θ")
+      .replace(/\\alpha/g, "α")
+      .replace(/\\beta/g, "β")
+      .replace(/\\Delta/g, "Δ")
+      .replace(/\\degree|\\circ/g, "°")
+      .replace(/\\pm/g, "±")
+      .replace(/\\approx/g, "≈")
+      .replace(/\\neq/g, "≠")
+      .replace(/\\leq/g, "≤")
+      .replace(/\\geq/g, "≥")
+      .replace(/\\rightarrow|\\to/g, "→")
+      .replace(/\\propto/g, "∝")
+      .replace(/\\infty/g, "∞")
+      .replace(/\\left|\\right/g, "")
+      .replace(/\\\\/g, " ")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+
+  let s = String(raw || "");
+  s = s.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr) => `\n**${convertExpr(expr)}**\n`);
+  s = s.replace(/\\\[([\s\S]+?)\\\]/g, (_, expr) => `\n**${convertExpr(expr)}**\n`);
+  s = s.replace(/\\\(([^)]+?)\\\)/g, (_, expr) => convertExpr(expr));
+  // Inline $...$ math (avoid matching currency like ₹500 or $5 and $10!)
+  s = s.replace(/\$([^\n$]{1,60}?)\$/g, (full, expr) => {
+    if (/^\d/.test(expr.trim()) && !/[\\=+\-*/^_Ω]/.test(expr)) return full;
+    if (/\\[a-zA-Z]+|[=^_]|[a-zA-Z]/.test(expr)) return convertExpr(expr);
+    return full;
+  });
+  return s;
+}
+
 export function renderMarkdown(markdownText) {
-  const input = String(markdownText || "").replace(/\r\n/g, "\n");
+  const input = cleanLatex(String(markdownText || "").replace(/\r\n/g, "\n"));
   // Extract fenced code blocks first so inner lines aren't parsed as markdown
   const codeBlocks = [];
   const withPlaceholders = input.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {

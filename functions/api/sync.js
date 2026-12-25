@@ -102,7 +102,8 @@ export async function onRequestPut(context) {
       ? body.ownedPartIds.slice(0, 120).map((id) => String(id).slice(0, 48))
       : [],
     prefs: {
-      language: body?.prefs?.language === "english" ? "english" : "hinglish",
+      language: ["english", "hindi", "hinglish"].includes(body?.prefs?.language) ? body.prefs.language : "hinglish",
+      depth: ["quick", "smart", "detailed"].includes(body?.prefs?.depth) ? body.prefs.depth : "smart",
       theme: body?.prefs?.theme === "dark" ? "dark" : "light",
     },
   };
