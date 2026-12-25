@@ -242,21 +242,20 @@ function renderAccountSlot() {
   if (!slot) return;
   if (state.authUser) {
     const statusText = state.cloudHealth.syncConfigured
-      ? (state.syncStatus === "syncing" ? "Syncing…" : state.syncStatus === "synced" ? "Synced ✓" : state.syncStatus === "error" ? "Sync retry" : "Cloud Ready")
-      : "Signed in";
+      ? (state.syncStatus === "syncing" ? "Saving history…" : state.syncStatus === "synced" ? "History Saved ✓" : state.syncStatus === "error" ? "Retry save" : "History Safe")
+      : "Logged in";
     const avatar = state.authUser.picture
       ? `<img src="${escapeHtml(state.authUser.picture)}" class="account-avatar" alt="" referrerpolicy="no-referrer" />`
       : `<span class="account-avatar" style="display:grid;place-items:center;background:var(--accent);color:#fff;font-weight:700;font-size:11px">${escapeHtml((state.authUser.name || "U")[0].toUpperCase())}</span>`;
-    slot.innerHTML = `<button type="button" class="account-btn" id="btn-account-slot" title="Account & Cloud Sync">
+    slot.innerHTML = `<button type="button" class="account-btn" id="btn-account-slot" title="Gmail Login & Saved History">
       <span class="account-left">${avatar}<span style="min-width:0;text-align:left"><div class="account-name">${escapeHtml(state.authUser.name)}</div><div class="account-sub">${escapeHtml(statusText)}</div></span></span>
-      <span class="badge ok">☁</span>
+      <span class="badge ok">✓</span>
     </button>`;
     return;
   }
-  const subLabel = state.cloudHealth.authConfigured ? "Save history online" : "Gmail Sync";
   slot.innerHTML = `<button type="button" class="account-btn" id="btn-account-slot">
-    <span class="account-left"><span>🔐</span><span>Sign in with Gmail</span></span>
-    <span class="badge ${state.cloudHealth.authConfigured ? "blue" : ""}">${escapeHtml(subLabel)}</span>
+    <span class="account-left">${icon("link", 14)}<span>Login with Gmail</span></span>
+    <span class="badge blue">${state.cloudHealth.authConfigured ? "Save" : "Setup"}</span>
   </button>`;
 }
 
@@ -956,15 +955,15 @@ function renderSettingsModal() {
           </div>
         </div>
         <div class="card" style="margin-bottom:12px">
-          <div class="card-title">Cloud History Sync</div>
+          <div class="card-title">Saved History</div>
           <p class="muted-note" style="margin:0">
             ${h.syncConfigured
-              ? `✅ Auto-sync active! Status: <strong>${escapeHtml(state.syncStatus)}</strong>. Tumhare saare projects Gmail account ke saath safe rehte hain.`
-              : `⚠️ Gmail login active hai, lekin owner ne abhi <code>USER_DATA</code> KV database connect nahi kiya hai — abhi projects is phone ke browser me save hain.`}
+              ? `✅ Tumhari saari chat &amp; project history is Gmail account se safe saved hai! Kabhi bhi doosre phone/browser me same Gmail se login karoge to sab wapas mil jayega.`
+              : `Logged in! Database binding missing hai — abhi history is phone ke browser me save hai.`}
           </p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          ${h.syncConfigured ? `<button type="button" class="btn-primary" id="btn-sync-now">☁ Sync Now</button>` : ""}
+          ${h.syncConfigured ? `<button type="button" class="btn-primary" id="btn-sync-now">Save History Now</button>` : ""}
           <button type="button" class="pill-btn" id="btn-google-logout">Logout</button>
         </div>`;
       return;
@@ -972,19 +971,19 @@ function renderSettingsModal() {
 
     if (h.authConfigured && h.googleClientId) {
       el.innerHTML = `
-        <p class="muted-note">Apne <strong>Gmail (Google)</strong> account se login karo — tumhari saari project history, Lab Kit aur progress har phone/laptop pe safe rahegi!</p>
-        <div class="google-btn-wrap" id="google-signin-container"><span class="muted-note">Loading Google Sign-In…</span></div>
-        <p class="muted-note" style="font-size:11.5px;text-align:center;margin-top:8px">Sirf naam, email aur photo use hota hai — koi password kabhi save nahi hota.</p>`;
+        <p class="muted-note">Apne <strong>Gmail account se login</strong> karo — tumhari saari project history, Lab Kit aur progress future ke liye safe rahegi! Kisi bhi phone se dobara login karke wahi se continue karo.</p>
+        <div class="google-btn-wrap" id="google-signin-container"><span class="muted-note">Loading Google Login…</span></div>
+        <p class="muted-note" style="font-size:11.5px;text-align:center;margin-top:8px">Sirf naam, Gmail aur photo use hota hai — koi password kabhi save nahi hota.</p>`;
       renderGoogleButton($("google-signin-container"), h.googleClientId, async (credential) => {
         try {
           const user = await signInWithGoogleCredential(credential);
           state.authUser = user;
-          showToast(`Welcome, ${user.name}!`);
+          showToast(`Welcome, ${user.name}! History safe hai ✓`);
           renderAccountSlot();
           renderSettingsModal();
           await syncAfterLogin();
         } catch (err) {
-          showToast(err.message || "Google Sign-In failed.");
+          showToast(err.message || "Gmail login failed.");
         }
       });
       return;
@@ -992,18 +991,18 @@ function renderSettingsModal() {
 
     el.innerHTML = `
       <div class="card warning" style="margin-bottom:12px">
-        <div class="card-title">Gmail Login abhi setup nahi hua hai</div>
-        <p class="muted-note" style="margin:0">Abhi bina login ke bhi saare projects <strong>is phone ke browser</strong> me safe save hote hain (aur neeche ⬇ JSON backup bhi le sakte ho).</p>
+        <div class="card-title">Gmail Login abhi ON nahi hai</div>
+        <p class="muted-note" style="margin:0">Database (<code>USER_DATA</code>) ready hai! Bas free Google Client ID add karte hi <strong>Login with Gmail</strong> button chalu ho jayega.</p>
       </div>
       <div class="card" style="margin-bottom:12px">
-        <div class="card-title">Owner Setup (3 Chhote Steps — Free!)</div>
+        <div class="card-title">Owner Setup (2 Minute — Free!)</div>
         <ol class="list-clean" style="margin:0;padding-left:18px;font-size:12.5px;line-height:1.6">
-          <li><strong>Google Cloud Console</strong> me free Web OAuth Client ID banao aur Authorized Origin me apna website link daalo.</li>
-          <li>Cloudflare Worker → <strong>Settings → Variables and Secrets</strong> me 2 values add karo:
+          <li><strong>Google Cloud Console</strong> → OAuth Web Client ID banao aur Authorized Origin me <code>https://jugaadlab.pages.dev</code> daalo.</li>
+          <li>Cloudflare <strong>jugaadlab → Settings → Variables and Secrets</strong> me 2 Secret add karo:
             <div class="env-row" style="margin-top:6px"><span>GOOGLE_CLIENT_ID</span><button type="button" class="md-copy-btn" data-copy-val="GOOGLE_CLIENT_ID">Copy</button></div>
             <div class="env-row"><span>SESSION_SECRET</span><button type="button" class="md-copy-btn" data-copy-val="SESSION_SECRET">Copy</button></div>
           </li>
-          <li>Cloudflare → <strong>Storage → KV</strong> me ek namespace banao aur usko Worker me <code>USER_DATA</code> naam se bind kardo — bas auto cloud sync chalu!</li>
+          <li>Redeploy dabao — har student ko <strong>Login with Gmail</strong> dikhne lagega!</li>
         </ol>
       </div>`;
     return;
@@ -1021,7 +1020,7 @@ function renderSettingsModal() {
         <div class="env-row"><span>GROQ_API_KEY</span><button type="button" class="md-copy-btn" data-copy-val="GROQ_API_KEY">Copy name</button></div>
         <div class="env-row"><span>GEMINI_API_KEY</span><button type="button" class="md-copy-btn" data-copy-val="GEMINI_API_KEY">Copy name</button></div>
         <div class="env-row"><span>OPENROUTER_API_KEY</span><button type="button" class="md-copy-btn" data-copy-val="OPENROUTER_API_KEY">Copy name</button></div>
-        <p class="muted-note" style="margin:6px 0 0;font-size:11.5px">Recommended free tiers: Groq (ultra-fast Llama 3.3 70B) or Google AI Studio (Gemini 2.5 Flash). Click <strong>Save</strong> and tick <strong>Encrypt</strong>!</p>
+        <p class="muted-note" style="margin:6px 0 0;font-size:11.5px">Recommended free tiers: Groq (<code>openai/gpt-oss-120b</code>) or Google AI Studio (Gemini 2.5 Flash). Click <strong>Save</strong> as <strong>Secret</strong>!</p>
       </div>
       <div class="card success">
         <div class="card-title">Step 3 — Redeploy &amp; Verify</div>
@@ -1048,7 +1047,7 @@ function renderSettingsModal() {
     </div>
     <div class="field-group">
       <label class="field-label" for="byok-model">Model Override (Optional)</label>
-      <input id="byok-model" class="field-input" value="${escapeHtml(state.prefs.byokModel)}" placeholder="e.g. gemini-3.5-flash-lite or llama-3.3-70b-versatile" />
+      <input id="byok-model" class="field-input" value="${escapeHtml(state.prefs.byokModel)}" placeholder="e.g. openai/gpt-oss-120b or gemini-2.5-flash" />
     </div>
     <button type="button" class="pill-btn" id="btn-clear-byok">Clear Key Now</button>`;
 }
