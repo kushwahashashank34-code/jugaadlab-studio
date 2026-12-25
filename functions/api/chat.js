@@ -308,7 +308,7 @@ function buildProviderChain(env) {
   const chain = [];
   if (env.GROQ_API_KEY && String(env.GROQ_API_KEY).trim().length > 5) {
     const apiKey = String(env.GROQ_API_KEY).trim();
-    const model = String(env.GROQ_MODEL || "llama-3.3-70b-versatile").trim();
+    const model = String(env.GROQ_MODEL || "openai/gpt-oss-120b").trim();
     const endpoint = "https://api.groq.com/openai/v1/chat/completions";
     chain.push({
       name: "groq",

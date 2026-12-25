@@ -349,7 +349,7 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
       const endpoint = settings.byokProvider === "groq"
         ? "https://api.groq.com/openai/v1/chat/completions"
         : "https://openrouter.ai/api/v1/chat/completions";
-      const model = (settings.byokModel || (settings.byokProvider === "groq" ? "llama-3.3-70b-versatile" : "meta-llama/llama-3.3-70b-instruct:free")).trim();
+      const model = (settings.byokModel || (settings.byokProvider === "groq" ? "openai/gpt-oss-120b" : "meta-llama/llama-3.3-70b-instruct:free")).trim();
       const textParts = [effectiveMessage];
       const imgParts = [];
       for (const att of apiAttachments) {
@@ -469,7 +469,7 @@ export async function askAiOnce({ settings, cloudHealth, systemPrompt, userMessa
       ? "https://openrouter.ai/api/v1/chat/completions"
       : null;
     if (endpoint) {
-      const model = (settings.byokModel || (settings.byokProvider === "groq" ? "llama-3.3-70b-versatile" : "meta-llama/llama-3.3-70b-instruct:free")).trim();
+      const model = (settings.byokModel || (settings.byokProvider === "groq" ? "openai/gpt-oss-120b" : "meta-llama/llama-3.3-70b-instruct:free")).trim();
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${settings.byokKey.trim()}` },
