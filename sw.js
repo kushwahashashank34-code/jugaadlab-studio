@@ -5,7 +5,7 @@
  * - Never caches /api/* requests.
  */
 
-const CACHE_NAME = "jugaadlab-studio-v2.7";
+const CACHE_NAME = "jugaadlab-studio-v2.8";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -30,6 +30,7 @@ const APP_SHELL = [
   "/js/engine/validator.js",
   "/js/ui/tools-modal.js",
   "/js/ui/community-modal.js",
+  "/js/ui/icons.js",
 ];
 
 self.addEventListener("install", (event) => {

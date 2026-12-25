@@ -20,19 +20,20 @@ import {
 } from "../engine/tools.js";
 import { askAiOnce } from "../engine/ai-client.js";
 import { encodeProjectShareUrl } from "../engine/exporter.js";
+import { icon } from "./icons.js";
 
 const TOOL_ITEMS = [
-  { id: "finder", icon: "🔍", name: "Kit Finder & Search", sub: "Parts se project dhundo" },
-  { id: "error", icon: "🐞", name: "Error Fixer", sub: "Arduino/Python error fix" },
-  { id: "doctor", icon: "📸", name: "Circuit Doctor & Scan", sub: "Photo se wiring/part check" },
-  { id: "viva", icon: "🎤", name: "Live Viva Judge", sub: "AI teacher marks out of 10" },
-  { id: "resistor", icon: "🎨", name: "Resistor Reader", sub: "Color code → Ohm value" },
-  { id: "battery", icon: "🔋", name: "Battery Calc", sub: "Runtime & adapter size" },
-  { id: "box", icon: "📐", name: "Box Cutout Template", sub: "Cardboard/Acrylic SVG" },
-  { id: "ideas", icon: "🎯", name: "Competition Ideas", sub: "INSPIRE / ATL / Hackathon" },
-  { id: "poster", icon: "📄", name: "Poster & Report", sub: "A3 Exhibition & Word DOC" },
-  { id: "badges", icon: "🏆", name: "My Badges & Log", sub: "Progress & stars" },
-  { id: "team", icon: "👥", name: "Team Share", sub: "Share with classmates" },
+  { id: "finder", ic: "search", name: "Kit Finder & Search", sub: "Parts se project dhundo" },
+  { id: "error", ic: "bug", name: "Error Fixer", sub: "Arduino / Python error fix" },
+  { id: "doctor", ic: "camera", name: "Circuit Doctor & Scan", sub: "Photo se wiring/part check" },
+  { id: "viva", ic: "mic", name: "Live Viva Judge", sub: "AI teacher marks out of 10" },
+  { id: "resistor", ic: "sliders", name: "Resistor Reader", sub: "Color code → Ohm value" },
+  { id: "battery", ic: "battery", name: "Battery Calc", sub: "Runtime & adapter size" },
+  { id: "box", ic: "box", name: "Box Cutout Template", sub: "Cardboard / Acrylic SVG" },
+  { id: "ideas", ic: "sparkles", name: "Competition Ideas", sub: "INSPIRE / ATL / Hackathon" },
+  { id: "poster", ic: "fileText", name: "Poster & Report", sub: "A3 Exhibition & Word DOC" },
+  { id: "badges", ic: "award", name: "My Badges & Log", sub: "Progress & stars" },
+  { id: "team", ic: "share", name: "Team Share", sub: "Share with classmates" },
 ];
 
 export function renderToolsModal(state, activeTool, { onSelectProject, onPromptSend, onToast, onUpdate }) {
@@ -41,9 +42,9 @@ export function renderToolsModal(state, activeTool, { onSelectProject, onPromptS
   const title = document.getElementById("tools-modal-title");
   if (!modal || !body) return;
 
-  const backBtn = activeTool ? `<button type="button" class="pill-btn" id="tm-back" style="margin-right:8px">← Tools</button>` : "";
+  const backBtn = activeTool ? `<button type="button" class="pill-btn" id="tm-back" style="margin-right:6px">← Tools</button>` : "";
   const item = TOOL_ITEMS.find((t) => t.id === activeTool);
-  title.innerHTML = item ? `${backBtn}${item.icon} ${escapeHtml(item.name)}` : `🧰 Maker Tools`;
+  title.innerHTML = item ? `${backBtn}${icon(item.ic, 17)} ${escapeHtml(item.name)}` : `${icon("grid", 17)} Maker Tools`;
 
   const bp = state.threads.find((t) => t.id === state.activeThreadId)?.blueprint || null;
 
@@ -51,7 +52,7 @@ export function renderToolsModal(state, activeTool, { onSelectProject, onPromptS
     body.innerHTML = `<div class="tools-grid">
       ${TOOL_ITEMS.map(
         (t) => `<button type="button" class="tool-card" data-tool-open="${t.id}">
-          <span class="tool-icon">${t.icon}</span>
+          <span class="tool-icon-well">${icon(t.ic, 19)}</span>
           <span class="tool-name">${escapeHtml(t.name)}</span>
           <span class="tool-sub">${escapeHtml(t.sub)}</span>
         </button>`
@@ -187,10 +188,10 @@ export function renderToolsModal(state, activeTool, { onSelectProject, onPromptS
     body.innerHTML = `
       <p class="muted-note">Kis competition ya topic ke liye winning idea chahiye? Ek tap karo — main clickable cards bhej dunga!</p>
       <div class="tools-grid">
-        <button type="button" class="tool-card" data-idea-prompt="INSPIRE Awards ke liye 5 unique, low-cost, real-life problem solving project ideas suggest karo jo judges ko shock kar dein"><span class="tool-icon">🏅</span><span class="tool-name">INSPIRE Awards</span><span class="tool-sub">5 unique winning ideas</span></button>
-        <button type="button" class="tool-card" data-idea-prompt="ATL Marathon hackathon ke liye 5 smart India agriculture / health / safety project ideas suggest karo"><span class="tool-icon">🚀</span><span class="tool-name">ATL Marathon</span><span class="tool-sub">5 real-impact ideas</span></button>
-        <button type="button" class="tool-card" data-idea-prompt="₹400 ke andar banne wale 5 easy aur impressive science exhibition project ideas suggest karo"><span class="tool-icon">💸</span><span class="tool-name">Under ₹400</span><span class="tool-sub">Super budget projects</span></button>
-        <button type="button" class="tool-card" data-idea-prompt="AI / IoT / ESP32 ke 5 modern smart-home & safety ideas suggest karo"><span class="tool-icon">🌐</span><span class="tool-name">Smart IoT / ESP32</span><span class="tool-sub">Wi-Fi & app ideas</span></button>
+        <button type="button" class="tool-card" data-idea-prompt="INSPIRE Awards ke liye 5 unique, low-cost, real-life problem solving project ideas suggest karo jo judges ko shock kar dein"><span class="tool-icon-well">${icon("award", 19)}</span><span class="tool-name">INSPIRE Awards</span><span class="tool-sub">5 unique winning ideas</span></button>
+        <button type="button" class="tool-card" data-idea-prompt="ATL Marathon hackathon ke liye 5 smart India agriculture / health / safety project ideas suggest karo"><span class="tool-icon-well">${icon("rocket", 19)}</span><span class="tool-name">ATL Marathon</span><span class="tool-sub">5 real-impact ideas</span></button>
+        <button type="button" class="tool-card" data-idea-prompt="₹400 ke andar banne wale 5 easy aur impressive science exhibition project ideas suggest karo"><span class="tool-icon-well">${icon("coins", 19)}</span><span class="tool-name">Under ₹400</span><span class="tool-sub">Super budget projects</span></button>
+        <button type="button" class="tool-card" data-idea-prompt="AI / IoT / ESP32 ke 5 modern smart-home & safety ideas suggest karo"><span class="tool-icon-well">${icon("cpu", 19)}</span><span class="tool-name">Smart IoT / ESP32</span><span class="tool-sub">Wi-Fi &amp; app ideas</span></button>
       </div>`;
     return;
   }

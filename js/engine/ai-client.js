@@ -89,8 +89,12 @@ function detectsSuggestionRequest(text) {
 function detectsProjectChange(text, currentBp) {
   if (!currentBp) return true;
   const q = String(text || "").trim();
-  // Explicit new project intent
-  if (/\b(new project|naya project|make a|build a|create a|banate hai|banana hai|banao|design a|idea:|project:)\b/i.test(q)) {
+  // Explicit new project intent or switching to a different project/feature idea
+  if (/\b(new project|naya project|make a|build a|create a|banate hai|banana hai|banao|design a|idea:|project:|batao|samjhao|alarm|robot|sensor|tracker|detector|helmet|monitor|system|car|lamp|fan|lock|door|gate|meter|clock|station|charger|irrigation|watering|dustbin|drone|radar|scanner)\b/i.test(q)) {
+    // Avoid resetting blueprint on pure short follow-ups that reference current project ("is project ka code do")
+    if (/\b(is project|this project|iska|iske|iski|same project|above|code do|wiring|viva|error|modify|upgrade)\b/i.test(q)) {
+      return /\b(upgrade|add|feature|extra|naya feature|convert|switch)\b/i.test(q);
+    }
     return true;
   }
   const detected = detectBlueprintId(q);
@@ -139,10 +143,10 @@ Include the exact count requested (or 5 great unique ideas if not specified).`
     : "";
 
   const bpRule = needBlueprint
-    ? `At the VERY END of your reply, append ONE hidden compact \`\`\`json blueprint block for THIS exact project (the app hides it from chat and populates the Diagram, Live Sim, Parts, Safety, Code & Viva tabs):
+    ? `At the VERY END of your reply, append ONE hidden compact \`\`\`json blueprint block for THIS exact project (the app hides it from chat and INSTANTLY powers Diagram, Live Sim, Parts, Safety, Code & Viva tabs):
 {"title":"","domain":"","mcu":"arduino-uno|esp32|software","logicVoltage":"5V|3.3V|N/A","difficulty":"","estimatedTime":"","projectBrief":"","components":[{"name":"","qty":"1","purpose":"","category":"core|addon","costInr":100,"voltage":"5V","currentMa":20}],"substitutes":[{"missingPart":"","useInstead":"","howToAdapt":""}],"safetyWarnings":[""],"diagramModules":[{"id":"","label":"","role":"input|mcu|output|power","voltage":"5V","pins":[""]}],"wiring":[{"from":"","fromPin":"","to":"","toPin":"","color":"red|black|blue|green|amber","note":""}],"codeLanguage":"cpp|javascript|python","code":"","setupSteps":[""],"optimizationTips":[""],"upgrades":[{"level":"","title":"","details":""}],"dataStorage":"","realLifeUses":[""],"vivaQA":[{"question":"","answer":""}],"simulator":{"sensorLabel":"","unit":"","min":0,"max":100,"initial":40,"threshold":60,"compare":"gt|lt","secondaryLabel":"Power OK","oledTitle":"","relayLabel":"","ledLabel":"Status LED","buzzerLabel":"","servoLabel":""}}
-Ensure every component, wire, diagram module, code snippet, simulator slider, and viva Q&A strictly matches THIS project!`
-    : "Do NOT include a ```json blueprint block on follow-up questions or suggestion lists.";
+Ensure every component, wire, diagram module, code snippet, **simulator sensor/unit/threshold**, and viva Q&A strictly matches THIS exact project!`
+    : "Do NOT include a ```json blueprint block on quick clarifications or suggestion lists.";
 
   return `You are JugaadLab Mentor — an expert, encouraging, world-class STEM, electronics, robotics, coding & general learning mentor for students.
 NEVER refuse a valid topic switch: students can ask about ANY project, coding error, science concept, exam question, or everyday curiosity inside the same chat, and you always answer warmly and thoroughly.
@@ -398,11 +402,13 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
     let nextBlueprint = thread.blueprint;
     if (parsedBlueprint) {
       nextBlueprint = parsedBlueprint;
-    } else if (shouldUpdateBlueprint && !thread.blueprint) {
+    } else if (shouldUpdateBlueprint) {
       const detected = detectBlueprintId(effectiveMessage);
-      nextBlueprint = detected !== "custom"
-        ? runOfflineMentor(thread, effectiveMessage, ownedPartIds, settings.language).blueprint
-        : buildCustomBlueprint(effectiveMessage);
+      if (detected !== "custom") {
+        nextBlueprint = runOfflineMentor(thread, effectiveMessage, ownedPartIds, settings.language === "hindi" ? "hinglish" : settings.language).blueprint;
+      } else if (!thread.blueprint || /\b(new|naya|banate|banao|banana|make|build|create|design|alarm|robot|tracker|helmet|detector|station)\b/i.test(effectiveMessage)) {
+        nextBlueprint = buildCustomBlueprint(effectiveMessage);
+      }
     }
 
     return {

@@ -11,7 +11,7 @@ import { calculateBom, cloneBlueprint } from "./engine/matcher.js";
 import { analyzeCircuitSafety } from "./engine/validator.js";
 import { renderMarkdown, escapeHtml } from "./engine/markdown.js";
 import { buildSchematicSvg, WIRE_COLORS, downloadSvgFile, downloadPngFromSvg } from "./engine/diagram.js";
-import { evaluateSimState, drawOscilloscope } from "./engine/simulator.js";
+import { ensureSimulator, evaluateSimState, drawOscilloscope } from "./engine/simulator.js";
 import {
   buildShopListText,
   openPrintableReport,
@@ -32,6 +32,7 @@ import {
 } from "./engine/tools.js";
 import { renderToolsModal, bindToolsModalEvents } from "./ui/tools-modal.js";
 import { createCommunityController } from "./ui/community-modal.js";
+import { icon } from "./ui/icons.js";
 import {
   fetchAuthState,
   signInWithGoogleCredential,
@@ -379,7 +380,7 @@ async function copyText(text, okMsg = "Copied to clipboard!") {
 
 function applyTheme() {
   document.documentElement.setAttribute("data-theme", state.prefs.theme);
-  $("btn-theme-toggle").textContent = state.prefs.theme === "dark" ? "☀️" : "🌙";
+  $("btn-theme-toggle").innerHTML = state.prefs.theme === "dark" ? icon("sun", 16) : icon("moon", 16);
   const langMap = { hinglish: "Hinglish", english: "English", hindi: "हिंदी" };
   $("lang-label").textContent = langMap[state.prefs.language] || "Hinglish";
   const depthMap = { quick: "Quick", smart: "Smart", detailed: "Full" };
@@ -512,7 +513,7 @@ function renderChat() {
                 )
                 .join("")}</div>`
             : "";
-          return `<div class="msg-row user" id="msg-${escapeHtml(m.id)}"><div class="msg-col"><div class="msg-bubble">${attHtml}${m.content ? escapeHtml(m.content) : ""}</div><div class="msg-actions" style="justify-content:flex-end"><button type="button" class="msg-act-btn" data-edit-msg="${escapeHtml(m.id)}" title="Edit & resend">✏️ Edit</button></div></div></div>`;
+          return `<div class="msg-row user" id="msg-${escapeHtml(m.id)}"><div class="msg-col"><div class="msg-bubble">${attHtml}${m.content ? escapeHtml(m.content) : ""}</div><div class="msg-actions" style="justify-content:flex-end"><button type="button" class="msg-act-btn" data-edit-msg="${escapeHtml(m.id)}" title="Edit & resend">${icon("edit", 12)} Edit</button></div></div></div>`;
         }
         const isLast = idx === thread.messages.length - 1;
         const suggHtml = Array.isArray(m.suggestions) && m.suggestions.length
@@ -538,11 +539,11 @@ function renderChat() {
               </div>`
             : "";
         const microBar = `<div class="msg-actions">
-          <button type="button" class="msg-act-btn ${state.speakingMsgId === m.id ? "active" : ""}" data-speak-msg="${escapeHtml(m.id)}" title="Listen">${state.speakingMsgId === m.id ? "⏹ Stop" : "🔊 Listen"}</button>
-          <button type="button" class="msg-act-btn" data-regen-msg="${escapeHtml(m.id)}" title="Regenerate answer">🔄 Retry</button>
-          <button type="button" class="msg-act-btn ${m.pinned ? "active" : ""}" data-pin-msg="${escapeHtml(m.id)}" title="Pin message">${m.pinned ? "📌 Pinned" : "📌 Pin"}</button>
-          <button type="button" class="msg-act-btn ${m.rating === "up" ? "active" : ""}" data-rate-msg="${escapeHtml(m.id)}" data-rate="up" title="Helpful">👍</button>
-          <button type="button" class="msg-act-btn ${m.rating === "down" ? "active" : ""}" data-rate-msg="${escapeHtml(m.id)}" data-rate="down" title="Needs improvement">👎</button>
+          <button type="button" class="msg-act-btn ${state.speakingMsgId === m.id ? "active" : ""}" data-speak-msg="${escapeHtml(m.id)}" title="Listen">${state.speakingMsgId === m.id ? `${icon("stop", 12)} Stop` : `${icon("volume", 12)} Listen`}</button>
+          <button type="button" class="msg-act-btn" data-regen-msg="${escapeHtml(m.id)}" title="Regenerate answer">${icon("refresh", 12)} Retry</button>
+          <button type="button" class="msg-act-btn ${m.pinned ? "active" : ""}" data-pin-msg="${escapeHtml(m.id)}" title="Pin message">${icon("pin", 12)} ${m.pinned ? "Pinned" : "Pin"}</button>
+          <button type="button" class="msg-act-btn ${m.rating === "up" ? "active" : ""}" data-rate-msg="${escapeHtml(m.id)}" data-rate="up" title="Helpful">${icon("thumbUp", 12)}</button>
+          <button type="button" class="msg-act-btn ${m.rating === "down" ? "active" : ""}" data-rate-msg="${escapeHtml(m.id)}" data-rate="down" title="Needs improvement">${icon("thumbDown", 12)}</button>
         </div>`;
         return `<div class="msg-row assistant" id="msg-${escapeHtml(m.id)}">
           <div class="msg-avatar" aria-hidden="true">⚡</div>
@@ -608,8 +609,9 @@ function updateSimInPlace(bp) {
 }
 
 function syncSimToBlueprint(bp) {
-  const sim = bp?.simulator;
-  if (!sim) return;
+  if (!bp) return;
+  bp.simulator = ensureSimulator(bp);
+  const sim = bp.simulator;
   state.sim = {
     bpId: bp.id,
     value: sim.initial,
@@ -747,6 +749,7 @@ function renderWorkbench() {
   }
 
   if (state.activeTab === "sim") {
+    bp.simulator = ensureSimulator(bp);
     if (state.sim.bpId !== bp.id) syncSimToBlueprint(bp);
     const sim = bp.simulator;
     const ev = evaluateSimState(sim, state.sim.value, state.sim.secondaryOk, bp.id);
@@ -1136,7 +1139,8 @@ async function handleSend(overrideText = null) {
       timestamp: Date.now(),
     });
     if (res.blueprint) {
-      const changed = !targetThread.blueprint || targetThread.blueprint.id !== res.blueprint.id;
+      res.blueprint.simulator = ensureSimulator(res.blueprint);
+      const changed = !targetThread.blueprint || targetThread.blueprint.id !== res.blueprint.id || targetThread.blueprint.title !== res.blueprint.title;
       targetThread.blueprint = res.blueprint;
       if (changed) {
         targetThread.title = res.blueprint.title;

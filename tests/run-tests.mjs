@@ -3,7 +3,7 @@ import { isPartOwned, calculateBom, detectBlueprintId, buildCustomBlueprint, run
 import { analyzeCircuitSafety } from "../js/engine/validator.js";
 import { renderMarkdown } from "../js/engine/markdown.js";
 import { computeDiagramLayout, buildSchematicSvg } from "../js/engine/diagram.js";
-import { evaluateSimState } from "../js/engine/simulator.js";
+import { ensureSimulator, evaluateSimState } from "../js/engine/simulator.js";
 import { parseJsonBackup } from "../js/engine/exporter.js";
 import { BLUEPRINTS, BLUEPRINT_LIST } from "../js/data/blueprints.js";
 import { onRequestGet as healthGet } from "../functions/api/health.js";
@@ -392,6 +392,20 @@ await test("/api/chat deduplicates trailing identical user message before upstre
     env: { GROQ_API_KEY: "gsk_test_123456" },
   });
   assert.equal(badOrigin.status, 400);
+});
+
+await test("ensureSimulator generates tailored Live Simulator for ANY project or AI topic", () => {
+  const eq = ensureSimulator({ title: "Earthquake Safety Alarm", components: [{ name: "MPU6050" }, { name: "Buzzer" }] });
+  assert.ok(/vibration|impact/i.test(eq.sensorLabel));
+  assert.equal(typeof eq.formatOled, "function");
+  assert.ok(eq.outputs.buzzerLabel);
+
+  const solar = ensureSimulator({ title: "Solar Street Lamp", components: [{ name: "LDR" }, { name: "Solar Panel" }] });
+  assert.ok(/light/i.test(solar.sensorLabel));
+  assert.equal(solar.compare, "lt");
+
+  const web = ensureSimulator({ title: "Quiz Website AI", mcu: "software", components: [] });
+  assert.ok(/request/i.test(web.sensorLabel));
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);

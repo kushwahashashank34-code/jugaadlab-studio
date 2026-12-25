@@ -67,24 +67,36 @@
         <div class="sidebar-foot">
           <div id="account-slot" class="account-slot"></div>
           <button type="button" class="kit-btn hidden" id="btn-install-app">
-            <span class="kit-btn-left">📲 Install App</span>
+            <span class="kit-btn-left">
+              <svg class="svg-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+              Install App
+            </span>
             <span class="badge ok">Free</span>
           </button>
           <button type="button" class="kit-btn" id="btn-open-kit">
             <span class="kit-btn-left">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+              <svg class="svg-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
               My Lab Kit
             </span>
             <span class="badge blue" id="kit-count-badge">0 owned</span>
           </button>
           <div class="sidebar-foot-row">
-            <button type="button" class="pill-btn flex-1" id="btn-open-settings">⚙ Settings</button>
-            <button type="button" class="icon-btn" id="btn-open-feedback" title="Feedback / Report a Problem" aria-label="Feedback or Report a Problem">💬</button>
-            <button type="button" class="icon-btn" id="btn-export-json" title="Backup all projects as JSON" aria-label="Export JSON backup">⬇</button>
-            <button type="button" class="icon-btn" id="btn-import-json" title="Restore projects from JSON backup" aria-label="Import JSON backup">⬆</button>
+            <button type="button" class="pill-btn flex-1" id="btn-open-settings" style="display:inline-flex;align-items:center;justify-content:center;gap:6px">
+              <svg class="svg-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/></svg>
+              Settings
+            </button>
+            <button type="button" class="icon-btn" id="btn-open-feedback" title="Feedback / Report a Problem" aria-label="Feedback or Report a Problem">
+              <svg class="svg-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>
+            </button>
+            <button type="button" class="icon-btn" id="btn-export-json" title="Backup all projects as JSON" aria-label="Export JSON backup">
+              <svg class="svg-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </button>
+            <button type="button" class="icon-btn" id="btn-import-json" title="Restore projects from JSON backup" aria-label="Import JSON backup">
+              <svg class="svg-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </button>
             <input type="file" id="import-file-input" accept="application/json,.json" hidden />
           </div>
-          <div class="credit-line"><a href="/privacy.html" target="_blank" rel="noopener" style="color:inherit">Privacy</a> · <a href="/terms.html" target="_blank" rel="noopener" style="color:inherit">Terms</a></div>
+          <div class="credit-line">Created by <span class="credit-brand">Shashank Kumar Kushwaha</span><br/><a href="/privacy.html" target="_blank" rel="noopener" style="color:inherit;opacity:.8">Privacy</a> · <a href="/terms.html" target="_blank" rel="noopener" style="color:inherit;opacity:.8">Terms</a></div>
         </div>
       </aside>
 
@@ -102,8 +114,15 @@
           </div>
 
           <div class="topbar-right">
-            <button type="button" class="pill-btn" id="btn-open-community" title="Online Makers, Help Chat & Buy/Sell Components">👥 <span class="hide-xs">Community</span> <span class="badge ok hidden" id="online-count-badge" style="padding:1px 5px;font-size:10px">1</span></button>
-            <button type="button" class="pill-btn" id="btn-open-tools" title="Maker Tools (Resistor, Battery, Error Fixer, Viva Judge, Poster)">🧰 <span class="hide-xs">Tools</span></button>
+            <button type="button" class="pill-btn" id="btn-open-community" title="Online Makers, Help Chat & Buy/Sell Components" style="display:inline-flex;align-items:center;gap:5px">
+              <svg class="svg-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span class="hide-xs">Community</span>
+              <span class="badge ok hidden" id="online-count-badge" style="padding:1px 5px;font-size:10px">1</span>
+            </button>
+            <button type="button" class="pill-btn" id="btn-open-tools" title="Maker Tools (Resistor, Battery, Error Fixer, Viva Judge, Poster)" style="display:inline-flex;align-items:center;gap:5px">
+              <svg class="svg-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+              <span class="hide-xs">Tools</span>
+            </button>
             <button type="button" class="pill-btn" id="btn-lang-toggle" title="Switch Hinglish / English / हिंदी">
               <span id="lang-label">Hinglish</span>
             </button>
@@ -155,7 +174,9 @@
                 <div class="wb-sub" id="wb-sub"></div>
               </div>
               <div class="wb-head-actions">
-                <button type="button" class="icon-btn" id="btn-share-link" title="Copy shareable link" aria-label="Copy shareable link">🔗</button>
+                <button type="button" class="icon-btn" id="btn-share-link" title="Copy shareable link" aria-label="Copy shareable link">
+                  <svg class="svg-ic" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                </button>
                 <button type="button" class="pill-btn accent" id="btn-export-report" title="Download Unicode Printable PDF Report">PDF</button>
                 <button type="button" class="icon-btn" id="btn-close-wb" title="Close workbench" aria-label="Close workbench">✕</button>
               </div>
@@ -251,7 +272,7 @@
     <div class="modal-backdrop hidden" id="tools-modal" role="dialog" aria-modal="true" aria-labelledby="tools-modal-title">
       <div class="modal-card wide">
         <div class="modal-header">
-          <h2 id="tools-modal-title" style="display:flex;align-items:center">🧰 Maker Tools</h2>
+          <h2 id="tools-modal-title" style="display:flex;align-items:center;gap:8px">Maker Tools</h2>
           <button type="button" class="icon-btn" data-close="tools-modal" aria-label="Close">✕</button>
         </div>
         <div id="tools-modal-body" class="modal-body"></div>
@@ -262,7 +283,10 @@
     <div class="modal-backdrop hidden" id="community-modal" role="dialog" aria-modal="true" aria-labelledby="community-heading">
       <div class="modal-card wide" style="max-height:92vh">
         <div class="modal-header">
-          <h2 id="community-heading">👥 Maker Community &amp; Market</h2>
+          <h2 id="community-heading" style="display:flex;align-items:center;gap:8px">
+            <svg class="svg-ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Maker Community &amp; Market
+          </h2>
           <button type="button" class="icon-btn" data-close="community-modal" aria-label="Close">✕</button>
         </div>
         <div id="comm-status-bar" class="comm-status-bar">Connecting…</div>
