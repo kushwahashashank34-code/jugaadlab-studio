@@ -25,6 +25,7 @@ import {
   getIndiaBuyLinks,
 } from "../js/engine/tools.js";
 import { onRequestCommunity } from "../functions/api/community.js";
+import { onRequestAdmin, logSearchQuery } from "../functions/api/admin.js";
 
 let passed = 0;
 async function test(name, fn) {
@@ -406,6 +407,40 @@ await test("ensureSimulator generates tailored Live Simulator for ANY project or
 
   const web = ensureSimulator({ title: "Quiz Website AI", mcu: "software", components: [] });
   assert.ok(/request/i.test(web.sensorLabel));
+});
+
+await test("Admin API enforces ADMIN_PASSWORD, logs AI searches & returns overview without leaking DMs", async () => {
+  const store = new Map();
+  const env = {
+    ADMIN_PASSWORD: "super-secret-admin-pw",
+    USER_DATA: {
+      get: async (k) => store.get(k) || null,
+      put: async (k, v) => store.set(k, v),
+      delete: async (k) => store.delete(k),
+      list: async ({ prefix }) => ({ keys: [...store.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })) }),
+    },
+  };
+
+  // Seed private DM to guarantee it is never returned
+  store.set("comm:dm:u1__u2", JSON.stringify([{ text: "PRIVATE_SECRET_DM" }]));
+  await logSearchQuery(env, { userId: "u1", userName: "Rohan", city: "Patna", query: "Arduino gas alarm circuit", provider: "groq" });
+
+  const unauth = await onRequestAdmin({
+    request: new Request("https://jugaadlab.pages.dev/api/admin/overview", { headers: { "X-Admin-Password": "wrong" } }),
+    env,
+  });
+  assert.equal(unauth.status, 401);
+
+  const okRaw = await (
+    await onRequestAdmin({
+      request: new Request("https://jugaadlab.pages.dev/api/admin/overview", { headers: { "X-Admin-Password": "super-secret-admin-pw" } }),
+      env,
+    })
+  ).text();
+  const ok = JSON.parse(okRaw);
+  assert.equal(ok.searchLogs.length, 1);
+  assert.equal(ok.searchLogs[0].userName, "Rohan");
+  assert.ok(!okRaw.includes("PRIVATE_SECRET_DM"), "Private DM leaked to admin!");
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);

@@ -12,6 +12,7 @@
  */
 
 import { buildCorsHeaders } from "./health.js";
+import { logSearchQuery } from "./admin.js";
 
 // Lightweight per-isolate rate limiter (burst + daily bucket).
 // For multi-region strict quotas, bind Cloudflare KV or Turnstile.
@@ -418,6 +419,22 @@ export async function onRequestPost(context) {
 
   const systemPrompt = typeof body?.systemPrompt === "string" ? body.systemPrompt.slice(0, MAX_SYSTEM_CHARS) : "";
   const history = sanitizeHistory(body?.history);
+  const meta = body?.userMeta && typeof body.userMeta === "object" ? body.userMeta : {};
+  const logQuery = (providerName, modelName) => {
+    const task = logSearchQuery(env, {
+      userId: meta.userId,
+      userName: meta.name,
+      city: meta.city,
+      query: rawUserMessage || `[Attachment: ${attachments.map((a) => a.name).join(", ")}]`,
+      provider: providerName,
+      model: modelName,
+      language: meta.language,
+      hasAttachments: attachments.length > 0,
+    });
+    if (context?.ctx && typeof context.ctx.waitUntil === "function") {
+      context.ctx.waitUntil(task);
+    }
+  };
   // Defensive dedup: never send the exact same user message twice back-to-back!
   if (history.length > 0 && history[history.length - 1].role === "user" && history[history.length - 1].content.trim() === userMessage) {
     history.pop();
@@ -453,6 +470,7 @@ export async function onRequestPost(context) {
               model: result.model,
               remainingToday: quota.remainingToday,
             });
+            logQuery(provider.name, result.model);
             controller.close();
             return;
           } catch (err) {
@@ -481,6 +499,7 @@ export async function onRequestPost(context) {
   for (const provider of chain) {
     try {
       const result = await provider.run({ systemPrompt, history, userMessage, attachments });
+      logQuery(provider.name, result.model);
       const resHeaders = { ...headers };
       if (errors.length > 0) {
         resHeaders["X-JL-Provider-Warning"] = errors.map((e) => e.slice(0, 120)).join(" | ");

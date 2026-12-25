@@ -19,6 +19,7 @@ import {
   onRequestOptions as syncOptions,
 } from "./functions/api/sync.js";
 import { onRequestCommunity } from "./functions/api/community.js";
+import { onRequestAdmin } from "./functions/api/admin.js";
 
 function methodNotAllowed() {
   return new Response(JSON.stringify({ error: "Method not allowed" }), {
@@ -77,6 +78,10 @@ export default {
 
     if (url.pathname.startsWith("/api/community/")) {
       return onRequestCommunity(context);
+    }
+
+    if (url.pathname.startsWith("/api/admin/")) {
+      return onRequestAdmin(context);
     }
 
     if (env.ASSETS && typeof env.ASSETS.fetch === "function") {

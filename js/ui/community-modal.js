@@ -643,5 +643,6 @@ export function createCommunityController({ getAuthUser, onToast }) {
     isProfileComplete,
     saveOnboardingProfile,
     deleteMyCommunityData,
+    getProfile: () => loadCommunityProfile(getAuthUser()),
   };
 }

@@ -273,6 +273,7 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
           userMessage: effectiveMessage,
           attachments: apiAttachments,
           stream: wantStream,
+          userMeta: settings.userMeta || null,
         }),
       });
       if (!res.ok) {

@@ -1107,8 +1107,19 @@ async function handleSend(overrideText = null) {
   persist();
   renderAll();
 
+  const prof = window.__jlCommunity?.getProfile?.();
   const res = await sendMentorMessage({
-    settings: { ...state.prefs, byokKey: state.byokKey, accessCode: state.accessCode },
+    settings: {
+      ...state.prefs,
+      byokKey: state.byokKey,
+      accessCode: state.accessCode,
+      userMeta: {
+        userId: prof?.userId || "anon",
+        name: prof?.name || state.authUser?.name || "Guest",
+        city: prof?.city || "",
+        language: state.prefs.language,
+      },
+    },
     cloudHealth: state.cloudHealth,
     thread,
     userMessage: text,
