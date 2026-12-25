@@ -66,13 +66,26 @@ export async function probeCloudHealth() {
   }
 }
 
+/**
+ * Fast zero-backtracking stripper for hidden ```json / ```suggestions blocks during streaming.
+ * Uses indexOf instead of heavy regex backtracking so mobile devices stay silky smooth at 60fps!
+ */
 export function stripHiddenBlueprint(rawText, hideCodeBlocks = false) {
   let out = String(rawText || "");
-  out = out.replace(/```json\s*[\s\S]*?```/gi, "");
-  out = out.replace(/```json[\s\S]*$/i, "");
-  out = out.replace(/```suggestions\s*[\s\S]*?```/gi, "");
-  out = out.replace(/```suggestions[\s\S]*$/i, "");
-  if (hideCodeBlocks) {
+  for (const tag of ["```json", "```suggestions"]) {
+    let idx = out.toLowerCase().indexOf(tag);
+    while (idx !== -1) {
+      const closeIdx = out.indexOf("```", idx + tag.length);
+      if (closeIdx === -1) {
+        // Unclosed trailing block — slice off cleanly right here
+        out = out.slice(0, idx);
+        break;
+      }
+      out = out.slice(0, idx) + out.slice(closeIdx + 3);
+      idx = out.toLowerCase().indexOf(tag);
+    }
+  }
+  if (hideCodeBlocks && out.length > 400 && out.includes("```")) {
     out = out.replace(/```(?!json|suggestions)[a-zA-Z0-9_+-]*\n[\s\S]{350,}?```/g, "");
   }
   return out.trim();
@@ -286,13 +299,37 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
         const decoder = new TextDecoder();
         let buf = "";
         let streamError = null;
+        let lastVisible = "";
+        let lastFlushMs = 0;
+        let buildingBlueprint = false;
         const hideCode = !detectsCodeRequest(effectiveMessage);
+
+        const flushChunk = (force = false) => {
+          if (!onChunk) return;
+          const now = Date.now();
+          if (!force && now - lastFlushMs < 85) return; // Smooth ~12fps cap — ZERO touch freeze!
+          const lower = text.toLowerCase();
+          const hasOpenHidden = lower.lastIndexOf("```json") > lower.lastIndexOf("```", Math.max(0, lower.lastIndexOf("```json") - 1)) &&
+            lower.indexOf("```", lower.lastIndexOf("```json") + 7) === -1;
+          const visible = stripHiddenBlueprint(text, hideCode);
+          if (visible && visible !== lastVisible) {
+            lastVisible = visible;
+            lastFlushMs = now;
+            onChunk(visible, false);
+          } else if (hasOpenHidden && !buildingBlueprint) {
+            buildingBlueprint = true;
+            lastFlushMs = now;
+            onChunk(lastVisible, true);
+          }
+        };
+
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
           buf += decoder.decode(value, { stream: true });
           const events = buf.split("\n\n");
           buf = events.pop() || "";
+          let gotDelta = false;
           for (const block of events) {
             const line = block.split("\n").find((l) => l.trim().startsWith("data:"));
             if (!line) continue;
@@ -302,16 +339,15 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
               const ev = JSON.parse(jsonStr);
               if (ev.type === "delta" && ev.text) {
                 text += ev.text;
-                if (onChunk) {
-                  const visible = stripHiddenBlueprint(text, hideCode);
-                  if (visible) onChunk(visible);
-                }
+                gotDelta = true;
               } else if (ev.type === "error") {
                 streamError = ev.error || "Stream failed";
               }
             } catch {}
           }
+          if (gotDelta) flushChunk(false);
         }
+        flushChunk(true);
         if (streamError && !text) throw new Error(streamError);
       } else {
         const data = await res.json();

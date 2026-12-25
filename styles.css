@@ -64,7 +64,16 @@ html, body {
   color: var(--text);
   -webkit-font-smoothing: antialiased;
 }
-button, input, textarea, select { font-family: inherit; color: inherit; }
+button, input, textarea, select { font-family: inherit; color: inherit; touch-action: manipulation; }
+.chat-scroll, .wb-body, .thread-list, .modal-body, .comm-chat-box {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+.msg-row { contain: layout style; }
+.stream-sync-note {
+  margin-top: 8px; font-size: 11px; font-weight: 600; color: var(--accent);
+  opacity: 0.85;
+}
 .hidden { display: none !important; }
 .flex-1 { flex: 1; justify-content: center; }
 .full { width: 100%; }
@@ -796,6 +805,9 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 
 /* Responsive */
 @media (max-width: 960px) {
+  /* Disable heavy GPU blurs on mobile for buttery-smooth 60fps scrolling & touch */
+  .topbar, .composer-dock { backdrop-filter: none; background: var(--surface); }
+  .modal-backdrop { backdrop-filter: none; }
   .mobile-only { display: grid; }
   .sidebar {
     position: fixed; top: 0; bottom: 0; left: 0; width: 278px;

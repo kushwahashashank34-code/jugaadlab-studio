@@ -1107,6 +1107,21 @@ async function handleSend(overrideText = null) {
   persist();
   renderAll();
 
+  let streamRaf = 0;
+  let pendingPartial = null;
+  let pendingSyncing = false;
+  const flushStreamUi = () => {
+    streamRaf = 0;
+    if (state.activeThreadId !== targetThreadId) return;
+    const bubble = $("live-stream-bubble");
+    if (!bubble || pendingPartial === null) return;
+    const scroller = $("chat-scroll");
+    const nearBottom = !scroller || (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140);
+    bubble.classList.add("streaming-bubble");
+    bubble.innerHTML = renderMarkdown(pendingPartial) + (pendingSyncing ? `<div class="stream-sync-note">Updating diagram &amp; Live Sim…</div>` : "");
+    if (scroller && nearBottom) scroller.scrollTop = scroller.scrollHeight;
+  };
+
   const prof = window.__jlCommunity?.getProfile?.();
   const res = await sendMentorMessage({
     settings: {
@@ -1126,17 +1141,13 @@ async function handleSend(overrideText = null) {
     attachments,
     ownedPartIds: state.ownedPartIds,
     signal: state.streamAbort.signal,
-    onChunk: (partial) => {
-      if (state.activeThreadId !== targetThreadId) return;
-      const bubble = $("live-stream-bubble");
-      if (bubble) {
-        bubble.classList.add("streaming-bubble");
-        bubble.innerHTML = renderMarkdown(partial);
-        const scroller = $("chat-scroll");
-        if (scroller) scroller.scrollTop = scroller.scrollHeight;
-      }
+    onChunk: (partial, isSyncingBlueprint = false) => {
+      pendingPartial = partial;
+      pendingSyncing = isSyncingBlueprint;
+      if (!streamRaf) streamRaf = requestAnimationFrame(flushStreamUi);
     },
   });
+  if (streamRaf) { cancelAnimationFrame(streamRaf); streamRaf = 0; }
 
   // Always write back to the original thread ONLY if it still exists
   const targetThread = state.threads.find((t) => t.id === targetThreadId);
@@ -1168,8 +1179,9 @@ async function handleSend(overrideText = null) {
   $("btn-stop")?.classList.add("hidden");
   $("btn-send")?.classList.remove("hidden");
   updateSendButton();
-  persist();
   renderAll();
+  // Defer heavy localStorage serialization so touch & UI stay instant!
+  setTimeout(() => persist(), 0);
 }
 
 function initVoiceInput() {
