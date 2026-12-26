@@ -4,6 +4,7 @@ import { analyzeCircuitSafety } from "../js/engine/validator.js";
 import { renderMarkdown } from "../js/engine/markdown.js";
 import { computeDiagramLayout, buildSchematicSvg } from "../js/engine/diagram.js";
 import { ensureSimulator, evaluateSimState } from "../js/engine/simulator.js";
+import { detectSimScene, describeGloveGesture } from "../js/engine/sim-stage.js";
 import { parseJsonBackup } from "../js/engine/exporter.js";
 import { BLUEPRINTS, BLUEPRINT_LIST } from "../js/data/blueprints.js";
 import { onRequestGet as healthGet } from "../functions/api/health.js";
@@ -407,6 +408,22 @@ await test("ensureSimulator generates tailored Live Simulator for ANY project or
 
   const web = ensureSimulator({ title: "Quiz Website AI", mcu: "software", components: [] });
   assert.ok(/request/i.test(web.sensorLabel));
+});
+
+await test("detectSimScene maps car/glove/launcher/plant/custom accurately & glove gestures decode", () => {
+  assert.equal(detectSimScene({ title: "Smart Obstacle Avoiding Car" }), "car");
+  assert.equal(detectSimScene({ title: "Sign Language Flex Sensor Glove" }), "glove");
+  assert.equal(detectSimScene({ title: "Automated Turret Launcher Gun" }), "launcher");
+  assert.equal(detectSimScene({ title: "Auto Plant Watering System" }), "plant");
+  assert.equal(detectSimScene({ title: "Random Custom Gadget" }), "circuit");
+
+  assert.equal(describeGloveGesture([0, 1, 0, 0, 0]).name, "1 FINGER (INDEX)");
+  assert.equal(describeGloveGesture([1, 1, 1, 1, 1]).name, "CLOSED FIST");
+  assert.equal(describeGloveGesture([0, 0, 0, 0, 0]).name, "OPEN PALM");
+
+  const svg = buildSchematicSvg(BLUEPRINTS["plant-watering"]);
+  assert.ok(svg.includes("WIRES TOTAL"));
+  assert.ok(svg.includes("Real Wiring Schematic"));
 });
 
 await test("Admin API enforces ADMIN_PASSWORD, logs AI searches & returns overview without leaking DMs", async () => {

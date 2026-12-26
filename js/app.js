@@ -13,6 +13,13 @@ import { renderMarkdown, escapeHtml } from "./engine/markdown.js";
 import { buildSchematicSvg, WIRE_COLORS, downloadSvgFile, downloadPngFromSvg } from "./engine/diagram.js";
 import { ensureSimulator, evaluateSimState, drawOscilloscope } from "./engine/simulator.js";
 import {
+  detectSimScene,
+  getSceneControls,
+  createInitialStageState,
+  drawSimStage,
+} from "./engine/sim-stage.js";
+import { downloadRealPdfReport, downloadProjectPosterPng } from "./engine/pdf-gen.js";
+import {
   buildShopListText,
   openPrintableReport,
   encodeProjectShareUrl,
@@ -125,6 +132,8 @@ const state = {
   calHigh: null,
   explainedLine: "",
   speakingMsgId: null,
+  stageState: null,
+  stageRaf: 0,
   workbenchOpen: false,
   activeTab: "parts",
   settingsTab: "general",
@@ -620,14 +629,42 @@ function syncSimToBlueprint(bp) {
   };
 }
 
+function stopStageLoop() {
+  if (state.stageRaf) {
+    cancelAnimationFrame(state.stageRaf);
+    state.stageRaf = 0;
+  }
+}
+
+function startStageLoop(bp) {
+  stopStageLoop();
+  const canvas = $("sim-stage-canvas");
+  if (!canvas || !bp || !state.workbenchOpen || state.activeTab !== "sim") return;
+  const scene = detectSimScene(bp);
+  if (!state.stageState || state.stageState.scene !== scene) {
+    state.stageState = createInitialStageState(scene);
+  }
+  const tick = () => {
+    if (!state.workbenchOpen || state.activeTab !== "sim") { stopStageLoop(); return; }
+    const activeBp = getActiveThread()?.blueprint;
+    const c = $("sim-stage-canvas");
+    if (!c || !activeBp) { stopStageLoop(); return; }
+    drawSimStage(c, state.stageState, activeBp.simulator || {}, state.sim.value, state.sim.secondaryOk, activeBp);
+    state.stageRaf = requestAnimationFrame(tick);
+  };
+  state.stageRaf = requestAnimationFrame(tick);
+}
+
 function renderWorkbench() {
   const thread = getActiveThread();
   const bp = thread.blueprint;
   const pane = $("workbench-pane");
   if (!state.workbenchOpen || !bp) {
+    stopStageLoop();
     pane.classList.add("hidden");
     return;
   }
+  if (state.activeTab !== "sim") stopStageLoop();
   pane.classList.remove("hidden");
   $("wb-title").textContent = bp.title;
   $("wb-sub").textContent = `${bp.difficulty} · ${bp.estimatedTime} · ${bp.logicVoltage || "5V"}`;
@@ -751,8 +788,35 @@ function renderWorkbench() {
     bp.simulator = ensureSimulator(bp);
     if (state.sim.bpId !== bp.id) syncSimToBlueprint(bp);
     const sim = bp.simulator;
+    const scene = detectSimScene(bp);
+    if (!state.stageState || state.stageState.scene !== scene) {
+      state.stageState = createInitialStageState(scene);
+    }
+    const controls = getSceneControls(scene);
     const ev = evaluateSimState(sim, state.sim.value, state.sim.secondaryOk, bp.id);
+    const ctrlBtnHtml = controls.buttons.length
+      ? `<div class="card stage-ctrl-card">
+          <div class="card-title" style="margin-bottom:6px"><span>${escapeHtml(controls.label)}</span><span class="badge blue">${escapeHtml(scene.toUpperCase())}</span></div>
+          <div class="stage-ctrl-grid">
+            ${controls.buttons.map((b) => {
+              let isOn = false;
+              if (b.id === "toggleDrive") isOn = state.stageState.driving;
+              else if (b.id === "toggleAuto") isOn = state.stageState.autoAvoid;
+              else if (b.id === "toggleLights") isOn = state.stageState.lightsOn;
+              else if (b.id === "toggleSafety") isOn = state.stageState.safetyLocked;
+              else if (b.id === "dayNight") isOn = state.stageState.nightMode;
+              else if (b.id === "autoTrack") isOn = state.stageState.autoTrack;
+              else if (b.type === "finger") isOn = Boolean(state.stageState.fingers?.[b.idx]);
+              return `<button type="button" class="pill-btn stage-btn ${b.type === "fire" ? "fire-btn" : isOn ? "accent" : ""}" data-stage-act="${escapeHtml(b.id)}">${escapeHtml(b.label)}</button>`;
+            }).join("")}
+          </div>
+        </div>`
+      : "";
     body.innerHTML = `
+      <div class="sim-stage-wrap">
+        <canvas id="sim-stage-canvas" class="sim-stage-canvas"></canvas>
+      </div>
+      ${ctrlBtnHtml}
       <div class="sim-oled" id="sim-oled-box">
         <div class="sim-oled-hdr">0.96" OLED · ${escapeHtml(sim.oledTitle || "SIMULATOR")}</div>
         <div id="sim-oled-lines">${ev.oledLines.map((l) => `<div class="sim-oled-line">${escapeHtml(l)}</div>`).join("")}</div>
@@ -776,7 +840,7 @@ function renderWorkbench() {
         <canvas id="sim-canvas" class="sim-canvas"></canvas>
       </div>
       <div class="card">
-        <div class="card-title"><span>🔧 Sensor Calibration Helper</span></div>
+        <div class="card-title"><span>Sensor Calibration Helper</span></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
           <button type="button" class="pill-btn" id="btn-cal-low">Set LOW/Dry (${state.calLow ?? "—"})</button>
           <button type="button" class="pill-btn" id="btn-cal-high">Set HIGH/Wet (${state.calHigh ?? "—"})</button>
@@ -785,6 +849,7 @@ function renderWorkbench() {
       </div>
       <div class="serial-log" id="serial-log">${state.sim.logs.slice(-6).map((l) => escapeHtml(l)).join("<br/>")}</div>`;
     drawOscilloscope($("sim-canvas"), state.sim.samples, sim);
+    startStageLoop(bp);
     return;
   }
 
@@ -866,17 +931,31 @@ function renderWorkbench() {
   }
 
   if (state.activeTab === "brief") {
+    const pastProblem = bp.pastProblem || `Pehle "${bp.title}" jaisi problems ko solve karne me manual mehnat, lagatar dhyan, ya mehenge machines lagte the jo students ke liye banana mushkil tha.`;
+    const solutionSummary = bp.solutionSummary || bp.projectBrief;
+    const keyFeatures = Array.isArray(bp.keyFeatures) && bp.keyFeatures.length
+      ? bp.keyFeatures
+      : ["Real-time automatic sensing & smart control", "Non-blocking fast microcontroller logic", "Built-in electrical safety & burn-risk guard", "Low-cost modular parts available in India"];
+    const benefits = Array.isArray(bp.benefits) && bp.benefits.length
+      ? bp.benefits
+      : ["Time, bijli & paani ki bachat karta hai", "Human mistake kam karke safety badhata hai", "School exhibition & real-life demo ke liye ready"];
+    const pitchScript = bp.pitchScript || `"Hello Sir/Ma'am! Mera project '${bp.title}' hai. Pehle is kaam me manual risk aur time waste hota tha. Maine isko smart sensors aur ${bp.logicVoltage || "5V"} safe circuit se automate kiya hai — aaiye main aapko Live Demo dikhata hoon!"`;
+
     body.innerHTML = `
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button type="button" class="pill-btn accent" id="btn-wb-viva-judge">🎤 Live Viva Judge</button>
-        <button type="button" class="pill-btn" id="btn-wb-poster">🖼️ A3 Poster</button>
-        <button type="button" class="pill-btn" id="btn-wb-word">📝 Word Report</button>
-        <button type="button" class="pill-btn" id="btn-wb-speech">🗣️ 1-Min Speech</button>
+      <div style="display:flex;gap:7px;flex-wrap:wrap">
+        <button type="button" class="pill-btn accent" id="btn-wb-real-pdf">${icon("fileText", 13)} Real PDF</button>
+        <button type="button" class="pill-btn accent" id="btn-wb-poster-png">${icon("download", 13)} Poster PNG</button>
+        <button type="button" class="pill-btn" id="btn-wb-viva-judge">${icon("mic", 13)} Viva Judge</button>
+        <button type="button" class="pill-btn" id="btn-wb-word">Word DOC</button>
+        <button type="button" class="pill-btn" id="btn-wb-speech">1-Min Speech</button>
       </div>
-      <div class="card"><div class="card-title">30-Second Judge Pitch</div><p class="muted-note" style="margin:0">${escapeHtml(bp.projectBrief)}</p></div>
-      <div class="card"><div class="card-title">Data Storage Architecture</div><p class="muted-note" style="margin:0">${escapeHtml(bp.dataStorage)}</p></div>
-      <div class="card"><div class="card-title">Real-Life Impact</div><ul class="list-clean">${(bp.realLifeUses || []).map((u) => `<li>${escapeHtml(u)}</li>`).join("")}</ul></div>
-      <div class="card"><div class="card-title">Top Viva / Exhibition Q&amp;A</div>
+      <div class="card danger"><div class="card-title">1. Problem in the Past (Pehle Kya Dikkat Thi?)</div><p class="muted-note" style="margin:0">${escapeHtml(pastProblem)}</p></div>
+      <div class="card success"><div class="card-title">2. How This Project Solves It</div><p class="muted-note" style="margin:0">${escapeHtml(solutionSummary)}</p></div>
+      <div class="card"><div class="card-title">3. Main Features (Point-Wise)</div><ul class="list-clean">${keyFeatures.map((f) => `<li>${escapeHtml(f)}</li>`).join("")}</ul></div>
+      <div class="card"><div class="card-title">4. Benefits &amp; Why It Matters</div><ul class="list-clean">${benefits.map((b) => `<li>${escapeHtml(b)}</li>`).join("")}</ul></div>
+      <div class="card"><div class="card-title">5. Where It Can Be Used (Real-Life Uses)</div><ul class="list-clean">${(bp.realLifeUses || []).map((u) => `<li>${escapeHtml(u)}</li>`).join("")}</ul></div>
+      <div class="card" style="border-left:3px solid var(--accent)"><div class="card-title">6. How to Explain to Judges (Ready Pitch)</div><p class="muted-note" style="margin:0">${escapeHtml(pitchScript)}</p></div>
+      <div class="card"><div class="card-title">7. Top Viva / Exhibition Q&amp;A</div>
         ${(bp.vivaQA || []).map((q) => `<div style="margin-bottom:10px"><div style="font-size:12.5px;font-weight:700">Q: ${escapeHtml(q.question)}</div><div class="muted-note" style="margin:3px 0 0">A: ${escapeHtml(q.answer)}</div></div>`).join("")}
       </div>`;
   }
@@ -1380,9 +1459,17 @@ function bindEvents() {
     state.workbenchOpen = false;
     renderWorkbench();
   });
-  $("btn-export-report").addEventListener("click", () => {
+  $("btn-export-report").addEventListener("click", async () => {
     const bp = getActiveThread().blueprint;
-    if (bp) { openPrintableReport(bp, state.ownedPartIds); showToast("Unicode printable PDF report downloaded!"); }
+    if (!bp) return;
+    showToast("Generating real PDF report…");
+    try {
+      await downloadRealPdfReport(bp, state.ownedPartIds, state.sim.value);
+      showToast("Real PDF downloaded! (.pdf)");
+    } catch {
+      openPrintableReport(bp, state.ownedPartIds);
+      showToast("Opened printable report!");
+    }
   });
   $("btn-share-link").addEventListener("click", () => {
     const bp = getActiveThread().blueprint;
@@ -1485,7 +1572,12 @@ function bindEvents() {
     }
     if (e.target.closest("[data-pdf]")) {
       const bp = getActiveThread().blueprint;
-      if (bp) { openPrintableReport(bp, state.ownedPartIds); showToast("Unicode printable PDF report downloaded!"); }
+      if (bp) {
+        showToast("Generating real PDF report…");
+        downloadRealPdfReport(bp, state.ownedPartIds, state.sim.value)
+          .then(() => showToast("Real PDF downloaded! (.pdf)"))
+          .catch(() => openPrintableReport(bp, state.ownedPartIds));
+      }
       return;
     }
     const copyBtn = e.target.closest("[data-copy-code]");
@@ -1527,9 +1619,82 @@ function bindEvents() {
     }
     if (e.target.closest("#btn-open-err-fixer")) { state.activeTool = "error"; refreshToolsModal(); $("tools-modal").classList.remove("hidden"); return; }
     if (e.target.closest("#btn-wb-viva-judge")) { state.activeTool = "viva"; refreshToolsModal(); $("tools-modal").classList.remove("hidden"); return; }
+    if (e.target.closest("#btn-wb-real-pdf")) {
+      showToast("Generating real PDF…");
+      try {
+        await downloadRealPdfReport(bp, state.ownedPartIds, state.sim.value);
+        showToast("Real PDF report downloaded! (.pdf)");
+      } catch {
+        openPrintableReport(bp, state.ownedPartIds);
+      }
+      return;
+    }
+    if (e.target.closest("#btn-wb-poster-png")) {
+      showToast("Creating Exhibition Poster PNG…");
+      try {
+        await downloadProjectPosterPng(bp, state.ownedPartIds, state.sim.value);
+        showToast("Poster image downloaded! (.png)");
+      } catch {
+        openExhibitionPoster(bp, state.ownedPartIds);
+      }
+      return;
+    }
     if (e.target.closest("#btn-wb-poster")) { openExhibitionPoster(bp, state.ownedPartIds); showToast("A3 Poster downloaded!"); return; }
     if (e.target.closest("#btn-wb-word")) { downloadWordReport(bp); showToast("Word Report (.doc) downloaded!"); return; }
     if (e.target.closest("#btn-wb-speech")) return handleSend(`${bp.title} ke liye 1-minute ki catchy science exhibition judge speech likho.`);
+
+    // Interactive animated stage buttons (Car / Glove / Launcher / Door / Solar / Drone)
+    const stageBtn = e.target.closest("[data-stage-act]");
+    if (stageBtn && state.stageState) {
+      const act = stageBtn.dataset.stageAct;
+      const st = state.stageState;
+      if (act === "toggleDrive") st.driving = !st.driving;
+      else if (act === "toggleAuto") st.autoAvoid = !st.autoAvoid;
+      else if (act === "toggleLights") st.lightsOn = !st.lightsOn;
+      else if (act === "steerLeft") st.carTargetY = Math.max(-1, st.carTargetY - 1);
+      else if (act === "steerRight") st.carTargetY = Math.min(1, st.carTargetY + 1);
+      else if (act === "horn") { st.hornTimer = 20; state.sim.logs.push(`[${new Date().toLocaleTimeString()}] HORN: BEEP!`); }
+      else if (act === "palm") st.fingers = [0, 0, 0, 0, 0];
+      else if (act === "fist") st.fingers = [1, 1, 1, 1, 1];
+      else if (/^f[0-4]$/.test(act)) {
+        const idx = Number(act[1]);
+        st.fingers[idx] = st.fingers[idx] ? 0 : 1;
+      } else if (act === "aimUp") st.aimAngle = Math.min(72, st.aimAngle + 6);
+      else if (act === "aimDown") st.aimAngle = Math.max(8, st.aimAngle - 6);
+      else if (act === "toggleSafety") st.safetyLocked = !st.safetyLocked;
+      else if (act === "reload") st.ammo = 6;
+      else if (act === "fire") {
+        if (st.safetyLocked) return showToast("Safety Lock ON hai — pehle unlock karo!");
+        if (st.ammo <= 0) return showToast("Ammo empty — Reload dabao!");
+        st.ammo -= 1;
+        const speed = 7.5 + ((state.sim.value - (bp.simulator?.min || 0)) / Math.max(1, (bp.simulator?.max || 100) - (bp.simulator?.min || 0))) * 5.5;
+        const rad = -(st.aimAngle * Math.PI) / 180;
+        st.projectiles.push({ x: 78 + Math.cos(rad) * 58, y: 172 + Math.sin(rad) * 58, vx: Math.cos(rad) * speed, vy: Math.sin(rad) * speed });
+        state.sim.logs.push(`[${new Date().toLocaleTimeString()}] LAUNCH angle=${st.aimAngle}° ammo=${st.ammo}`);
+      } else if (act === "scanCard") {
+        st.doorTarget = 1; st.doorOk = true; st.doorMsg = "ACCESS GRANTED — Door Open!";
+      } else if (act === "scanBad") {
+        st.doorTarget = 0; st.doorOk = false; st.doorMsg = "ACCESS DENIED — Wrong RFID!";
+      } else if (act === "dayNight") st.nightMode = !st.nightMode;
+      else if (act === "autoTrack") st.autoTrack = !st.autoTrack;
+
+      // Toggle active button state in place so canvas animation keeps running at 60fps!
+      const allBtns = $("wb-body")?.querySelectorAll("[data-stage-act]") || [];
+      allBtns.forEach((btnEl) => {
+        const id = btnEl.dataset.stageAct;
+        if (btnEl.classList.contains("fire-btn")) return;
+        let isOn = false;
+        if (id === "toggleDrive") isOn = st.driving;
+        else if (id === "toggleAuto") isOn = st.autoAvoid;
+        else if (id === "toggleLights") isOn = st.lightsOn;
+        else if (id === "toggleSafety") isOn = st.safetyLocked;
+        else if (id === "dayNight") isOn = st.nightMode;
+        else if (id === "autoTrack") isOn = st.autoTrack;
+        else if (/^f[0-4]$/.test(id)) isOn = Boolean(st.fingers?.[Number(id[1])]);
+        btnEl.classList.toggle("accent", isOn);
+      });
+      return;
+    }
     const convBtn = e.target.closest("[data-convert-mcu]");
     if (convBtn) {
       const thread = getActiveThread();

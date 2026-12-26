@@ -156,9 +156,9 @@ Include the exact count requested (or 5 great unique ideas if not specified).`
     : "";
 
   const bpRule = needBlueprint
-    ? `At the VERY END of your reply, append ONE hidden compact \`\`\`json blueprint block for THIS exact project (the app hides it from chat and INSTANTLY powers Diagram, Live Sim, Parts, Safety, Code & Viva tabs):
-{"title":"","domain":"","mcu":"arduino-uno|esp32|software","logicVoltage":"5V|3.3V|N/A","difficulty":"","estimatedTime":"","projectBrief":"","components":[{"name":"","qty":"1","purpose":"","category":"core|addon","costInr":100,"voltage":"5V","currentMa":20}],"substitutes":[{"missingPart":"","useInstead":"","howToAdapt":""}],"safetyWarnings":[""],"diagramModules":[{"id":"","label":"","role":"input|mcu|output|power","voltage":"5V","pins":[""]}],"wiring":[{"from":"","fromPin":"","to":"","toPin":"","color":"red|black|blue|green|amber","note":""}],"codeLanguage":"cpp|javascript|python","code":"","setupSteps":[""],"optimizationTips":[""],"upgrades":[{"level":"","title":"","details":""}],"dataStorage":"","realLifeUses":[""],"vivaQA":[{"question":"","answer":""}],"simulator":{"sensorLabel":"","unit":"","min":0,"max":100,"initial":40,"threshold":60,"compare":"gt|lt","secondaryLabel":"Power OK","oledTitle":"","relayLabel":"","ledLabel":"Status LED","buzzerLabel":"","servoLabel":""}}
-Ensure every component, wire, diagram module, code snippet, **simulator sensor/unit/threshold**, and viva Q&A strictly matches THIS exact project!`
+    ? `At the VERY END of your reply, append ONE hidden compact \`\`\`json blueprint block for THIS exact project (the app hides it from chat and INSTANTLY powers Diagram, Animated Live Sim, Parts, Safety, Code & Viva tabs):
+{"title":"","domain":"","mcu":"arduino-uno|esp32|software","logicVoltage":"5V|3.3V|N/A","difficulty":"","estimatedTime":"","projectBrief":"","pastProblem":"","solutionSummary":"","keyFeatures":[""],"benefits":[""],"pitchScript":"","components":[{"name":"","qty":"1","purpose":"","category":"core|addon","costInr":100,"voltage":"5V","currentMa":20}],"substitutes":[{"missingPart":"","useInstead":"","howToAdapt":""}],"safetyWarnings":[""],"diagramModules":[{"id":"","label":"","role":"input|mcu|output|power","voltage":"5V","pins":[""]}],"wiring":[{"from":"","fromPin":"","to":"","toPin":"","color":"red|black|blue|green|amber","note":""}],"codeLanguage":"cpp|javascript|python","code":"","setupSteps":[""],"optimizationTips":[""],"upgrades":[{"level":"","title":"","details":""}],"dataStorage":"","realLifeUses":[""],"vivaQA":[{"question":"","answer":""}],"simulator":{"scene":"car|glove|launcher|plant|dustbin|gas|blind-stick|door|solar|drone|circuit","sensorLabel":"","unit":"","min":0,"max":100,"initial":40,"threshold":60,"compare":"gt|lt","secondaryLabel":"Power OK","oledTitle":"","relayLabel":"","ledLabel":"Status LED","buzzerLabel":"","servoLabel":""}}
+Make sure \`simulator.scene\` matches the exact project type (e.g. "car" for cars/rovers, "glove" for finger/gesture gloves, "launcher" for turrets/launchers/toy guns, etc.), and include crisp point-wise pastProblem, solutionSummary, keyFeatures, benefits, pitchScript & exact pin-to-pin wiring!`
     : "Do NOT include a ```json blueprint block on quick clarifications or suggestion lists.";
 
   return `You are JugaadLab Mentor — an expert, encouraging, world-class STEM, electronics, robotics, coding & general learning mentor for students.
@@ -186,6 +186,7 @@ function hydrateAiBlueprint(candidate, fallbackBase) {
     const unit = String(aiSim.unit || "");
     const oledTitle = String(aiSim.oledTitle || candidate.title || "PROJECT SIM").slice(0, 20).toUpperCase();
     simulator = {
+      scene: aiSim.scene ? String(aiSim.scene).toLowerCase().trim() : undefined,
       sensorLabel: String(aiSim.sensorLabel),
       unit,
       min,

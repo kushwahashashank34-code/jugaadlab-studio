@@ -1,24 +1,25 @@
 /**
- * JugaadLab Studio v2 — Dynamic Auto-Layout SVG Schematic Engine
- * Fixes v1's fixed viewBox (680x360) overlap bug when a project has 3+ inputs or outputs.
- * Computes exact module boxes, dynamic canvas height, real wire-to-wire Bezier routing
- * from wiring[], voltage badges, and SVG/PNG exports.
+ * JugaadLab Studio v2 — Realistic Hardware Schematic & PCB Wiring Engine
+ * Renders recognizable electronic component silhouettes (Arduino/ESP32 PCB, HC-SR04 eyes,
+ * Servo horn, Relay block, Soil probe, LED dome, OLED glass, Battery pack),
+ * attaches EVERY wire to its own distinct pin pad, and draws inline pin labels +
+ * total wire count + color legend so it looks like a real build guide!
  */
 
 import { escapeHtml } from "./markdown.js";
 
 export const WIRE_COLORS = {
   red: "#ef4444",
-  black: "#475569",
+  black: "#334155",
   blue: "#2563eb",
   green: "#059669",
   amber: "#d97706",
 };
 
 const ROLE_STYLES = {
-  input: { fill: "#eff6ff", stroke: "#2563eb", tag: "INPUT" },
-  mcu: { fill: "#ecfdf5", stroke: "#059669", tag: "CONTROLLER" },
-  output: { fill: "#fffbeb", stroke: "#d97706", tag: "OUTPUT" },
+  input: { fill: "#eff6ff", stroke: "#2563eb", tag: "SENSOR / INPUT" },
+  mcu: { fill: "#0f766e", stroke: "#0d9488", tag: "CONTROLLER" },
+  output: { fill: "#fffbeb", stroke: "#d97706", tag: "ACTUATOR / OUTPUT" },
   power: { fill: "#fff1f2", stroke: "#e11d48", tag: "POWER RAIL" },
 };
 
@@ -30,45 +31,125 @@ export function computeDiagramLayout(blueprint) {
   const outputs = modules.filter((m) => m.role === "output");
   const power = modules.find((m) => m.role === "power");
 
-  const cardW = 192;
-  const cardH = 82;
-  const gapY = 20;
-  const topPad = 56;
+  const cardW = 196;
+  const cardH = 92;
+  const gapY = 26;
+  const topPad = 62;
   const maxRows = Math.max(inputs.length, outputs.length, 1);
   const sideStackH = maxRows * cardH + Math.max(0, maxRows - 1) * gapY;
-  const mcuH = Math.max(150, Math.min(240, sideStackH));
-  const busY = topPad + Math.max(sideStackH, mcuH) + 36;
-  const totalH = power ? busY + 86 : topPad + Math.max(sideStackH, mcuH) + 32;
-  const totalW = 740;
+  const mcuH = Math.max(178, Math.min(290, sideStackH));
+  const busY = topPad + Math.max(sideStackH, mcuH) + 46;
+  const totalH = (power ? busY + 116 : topPad + Math.max(sideStackH, mcuH) + 64);
+  const totalW = 820;
 
   const rects = new Map();
 
   inputs.forEach((m, i) => {
     const startY = topPad + (Math.max(sideStackH, mcuH) - (inputs.length * cardH + (inputs.length - 1) * gapY)) / 2;
-    rects.set(m.id, { ...m, x: 20, y: startY + i * (cardH + gapY), w: cardW, h: cardH });
+    rects.set(m.id, { ...m, x: 18, y: startY + i * (cardH + gapY), w: cardW, h: cardH });
   });
 
   if (mcu) {
     const y = topPad + (Math.max(sideStackH, mcuH) - mcuH) / 2;
-    rects.set(mcu.id, { ...mcu, x: 274, y, w: 192, h: mcuH });
+    rects.set(mcu.id, { ...mcu, x: 312, y, w: 196, h: mcuH });
   }
 
   outputs.forEach((m, i) => {
     const startY = topPad + (Math.max(sideStackH, mcuH) - (outputs.length * cardH + (outputs.length - 1) * gapY)) / 2;
-    rects.set(m.id, { ...m, x: 528, y: startY + i * (cardH + gapY), w: cardW, h: cardH });
+    rects.set(m.id, { ...m, x: 606, y: startY + i * (cardH + gapY), w: cardW, h: cardH });
   });
 
   if (power) {
-    rects.set(power.id, { ...power, x: 185, y: busY, w: 370, h: 64 });
+    rects.set(power.id, { ...power, x: 210, y: busY, w: 400, h: 68 });
   }
 
   return { width: totalW, height: totalH, rects, inputs, outputs, mcu, power };
+}
+
+function drawHardwareIcon(m) {
+  const txt = `${m.label || ""} ${m.id || ""}`.toLowerCase();
+  const ix = m.x + 12;
+  const iy = m.y + 34;
+
+  if (m.role === "mcu") {
+    // Realistic PCB silhouette extras (USB port, IC chip, power LED)
+    const isEsp = /esp|pi|pico/i.test(txt);
+    const chipColor = isEsp ? "#334155" : "#0f172a";
+    return `
+      <rect x="${m.x + 68}" y="${m.y - 7}" width="60" height="14" rx="3" fill="#94a3b8" stroke="#475569" stroke-width="1"/>
+      <rect x="${m.x + 76}" y="${m.y + 56}" width="44" height="58" rx="4" fill="${chipColor}" stroke="#475569" stroke-width="1.2"/>
+      <circle cx="${m.x + m.w - 20}" cy="${m.y + m.h - 18}" r="4" fill="#22c55e"/>
+      <text x="${m.x + m.w - 30}" y="${m.y + m.h - 15}" font-size="7.5" fill="#d1fae5" text-anchor="end" font-family="ui-monospace,monospace">PWR</text>
+      <circle cx="${m.x + 16}" cy="${m.y + 16}" r="3.5" fill="#e2e8f0" stroke="#475569" stroke-width="1"/>
+      <circle cx="${m.x + m.w - 16}" cy="${m.y + 16}" r="3.5" fill="#e2e8f0" stroke="#475569" stroke-width="1"/>
+    `;
+  }
+  if (/ultrasonic|hc-?sr04|sonar/.test(txt)) {
+    return `<circle cx="${ix + 10}" cy="${iy + 8}" r="7" fill="#e2e8f0" stroke="#475569" stroke-width="1.4"/><circle cx="${ix + 28}" cy="${iy + 8}" r="7" fill="#e2e8f0" stroke="#475569" stroke-width="1.4"/>`;
+  }
+  if (/servo|sg90/.test(txt)) {
+    return `<rect x="${ix}" y="${iy + 2}" width="24" height="14" rx="3" fill="#2563eb"/><circle cx="${ix + 20}" cy="${iy + 9}" r="5" fill="#fff" stroke="#1e40af" stroke-width="1.2"/>`;
+  }
+  if (/oled|lcd|display/.test(txt)) {
+    return `<rect x="${ix}" y="${iy}" width="32" height="18" rx="3" fill="#07131e" stroke="#38bdf8" stroke-width="1.3"/><line x1="${ix + 4}" y1="${iy + 7}" x2="${ix + 24}" y2="${iy + 7}" stroke="#38bdf8" stroke-width="1.5"/>`;
+  }
+  if (/relay|pump|motor/.test(txt)) {
+    return `<rect x="${ix}" y="${iy + 1}" width="28" height="16" rx="2" fill="#0284c7" stroke="#0369a1" stroke-width="1.2"/><circle cx="${ix + 6}" cy="${iy + 9}" r="2.2" fill="#e0f2fe"/><circle cx="${ix + 14}" cy="${iy + 9}" r="2.2" fill="#e0f2fe"/><circle cx="${ix + 22}" cy="${iy + 9}" r="2.2" fill="#e0f2fe"/>`;
+  }
+  if (/buzzer|alarm/.test(txt)) {
+    return `<circle cx="${ix + 11}" cy="${iy + 9}" r="9" fill="#0f172a" stroke="#475569" stroke-width="1.3"/><circle cx="${ix + 11}" cy="${iy + 9}" r="2.5" fill="#cbd5e1"/>`;
+  }
+  if (/soil|moisture/.test(txt)) {
+    return `<rect x="${ix + 3}" y="${iy}" width="5" height="18" rx="2" fill="#ca8a04"/><rect x="${ix + 13}" y="${iy}" width="5" height="18" rx="2" fill="#ca8a04"/>`;
+  }
+  if (/gas|smoke|mq-/.test(txt)) {
+    return `<circle cx="${ix + 11}" cy="${iy + 9}" r="9" fill="#cbd5e1" stroke="#475569" stroke-width="1.3"/><circle cx="${ix + 11}" cy="${iy + 9}" r="4" fill="#64748b"/>`;
+  }
+  if (/led/.test(txt)) {
+    return `<circle cx="${ix + 10}" cy="${iy + 8}" r="7" fill="#ef4444" stroke="#991b1b" stroke-width="1.2"/>`;
+  }
+  if (m.role === "power") {
+    return `<rect x="${m.x + 16}" y="${m.y + 20}" width="26" height="30" rx="4" fill="#e11d48"/><text x="${m.x + 29}" y="${m.y + 39}" font-size="11" font-weight="800" fill="#fff" text-anchor="middle" font-family="ui-monospace,monospace">⚡</text>`;
+  }
+  return "";
 }
 
 export function buildSchematicSvg(blueprint, highlightId = null) {
   const layout = computeDiagramLayout(blueprint);
   const { width, height, rects } = layout;
   const wires = blueprint?.wiring || [];
+
+  // Track exact per-side pin offsets so EVERY wire terminates on its own distinct pin pad!
+  const sideSlots = new Map();
+  const nextPadPos = (rect, side) => {
+    const key = `${rect.id}:${side}`;
+    const idx = sideSlots.get(key) || 0;
+    sideSlots.set(key, idx + 1);
+    const total = Math.max(1, wires.filter((w) => {
+      const a = rects.get(w.from), b = rects.get(w.to);
+      if (!a || !b) return false;
+      if (w.from === rect.id) {
+        const s = a.role === "power" ? "top" : a.x < b.x ? "right" : "left";
+        return s === side;
+      }
+      if (w.to === rect.id) {
+        const s = a.role === "power" ? "bottom" : a.x < b.x ? "left" : "right";
+        return s === side;
+      }
+      return false;
+    }).length);
+
+    if (side === "left") {
+      return { x: rect.x, y: rect.y + 26 + ((idx + 0.5) / total) * (rect.h - 40) };
+    }
+    if (side === "right") {
+      return { x: rect.x + rect.w, y: rect.y + 26 + ((idx + 0.5) / total) * (rect.h - 40) };
+    }
+    if (side === "top") {
+      return { x: rect.x + 48 + ((idx + 0.5) / total) * (rect.w - 96), y: rect.y };
+    }
+    return { x: rect.x + 30 + ((idx + 0.5) / total) * (rect.w - 60), y: rect.y + rect.h };
+  };
 
   const wirePaths = wires
     .map((w, idx) => {
@@ -77,88 +158,98 @@ export function buildSchematicSvg(blueprint, highlightId = null) {
       if (!a || !b) return "";
       const color = WIRE_COLORS[w.color] || "#2563eb";
       const isHighlighted = !highlightId || w.from === highlightId || w.to === highlightId;
-      const opacity = isHighlighted ? 1 : 0.2;
-      const strokeW = highlightId && (w.from === highlightId || w.to === highlightId) ? 3.2 : 2.3;
+      const opacity = isHighlighted ? 1 : 0.18;
+      const strokeW = highlightId && (w.from === highlightId || w.to === highlightId) ? 3.4 : 2.5;
 
-      let x1, y1, x2, y2, cx1, cy1, cx2, cy2;
+      const sideA = a.role === "power" ? "top" : a.x < b.x ? "right" : "left";
+      const sideB = a.role === "power" ? "bottom" : a.x < b.x ? "left" : "right";
+      const p1 = nextPadPos(a, sideA);
+      const p2 = nextPadPos(b, sideB);
+
+      let cx1, cy1, cx2, cy2;
       if (a.role === "power") {
-        x1 = b.x + b.w / 2;
-        y1 = a.y;
-        x2 = b.x + b.w / 2;
-        y2 = b.y + b.h;
-        if (b.role !== "mcu") {
-          x1 = a.x + (b.x > a.x ? a.w - 40 : 40);
-          y1 = a.y + 18;
-          cx1 = x1; cy1 = y1 - 36;
-          cx2 = x2; cy2 = y2 + 36;
-        } else {
-          cx1 = x1; cy1 = (y1 + y2) / 2;
-          cx2 = x2; cy2 = (y1 + y2) / 2;
-        }
-      } else if (a.x < b.x) {
-        x1 = a.x + a.w;
-        y1 = a.y + a.h / 2 + ((idx % 3) - 1) * 9;
-        x2 = b.x;
-        y2 = b.y + b.h / 2 + ((idx % 3) - 1) * 14;
-        const midX = (x1 + x2) / 2;
-        cx1 = midX; cy1 = y1;
-        cx2 = midX; cy2 = y2;
+        cx1 = p1.x; cy1 = p1.y - 34;
+        cx2 = p2.x; cy2 = p2.y + 34;
       } else {
-        x1 = a.x;
-        y1 = a.y + a.h / 2 + ((idx % 3) - 1) * 9;
-        x2 = b.x + b.w;
-        y2 = b.y + b.h / 2 + ((idx % 3) - 1) * 14;
-        const midX = (x1 + x2) / 2;
-        cx1 = midX; cy1 = y1;
-        cx2 = midX; cy2 = y2;
+        const midX = (p1.x + p2.x) / 2;
+        cx1 = midX; cy1 = p1.y;
+        cx2 = midX; cy2 = p2.y;
       }
 
-      const d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${cx1.toFixed(1)} ${cy1.toFixed(1)}, ${cx2.toFixed(1)} ${cy2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+      const d = `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} C ${cx1.toFixed(1)} ${cy1.toFixed(1)}, ${cx2.toFixed(1)} ${cy2.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+      const lx = (p1.x + p2.x) / 2;
+      const ly = (p1.y + p2.y) / 2 + (idx % 2 === 0 ? -4 : 6);
+      const pinBadge = `${String(w.fromPin || "").slice(0, 8)} → ${String(w.toPin || "").slice(0, 8)}`;
+      const bw = Math.max(58, pinBadge.length * 5.4 + 10);
+
       return `<g opacity="${opacity}">
+        <path d="${d}" fill="none" stroke="#ffffff" stroke-width="${strokeW + 2.4}" stroke-linecap="round" opacity="0.85"/>
         <path d="${d}" fill="none" stroke="${color}" stroke-width="${strokeW}" stroke-linecap="round"/>
-        <circle cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="3.6" fill="${color}"/>
-        <circle cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="3.6" fill="${color}"/>
+        <!-- Metallic solder/header pads -->
+        <circle cx="${p1.x.toFixed(1)}" cy="${p1.y.toFixed(1)}" r="4.6" fill="#fbbf24" stroke="${color}" stroke-width="1.8"/>
+        <circle cx="${p2.x.toFixed(1)}" cy="${p2.y.toFixed(1)}" r="4.6" fill="#fbbf24" stroke="${color}" stroke-width="1.8"/>
+        <!-- Inline exact pin-to-pin label -->
+        <rect x="${(lx - bw / 2).toFixed(1)}" y="${(ly - 8).toFixed(1)}" width="${bw.toFixed(1)}" height="15" rx="4" fill="#ffffff" stroke="${color}" stroke-width="1"/>
+        <text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" font-size="8.2" font-weight="700" text-anchor="middle" fill="#0f172a" font-family="ui-monospace, monospace">${escapeHtml(pinBadge)}</text>
       </g>`;
     })
     .join("");
 
   const nodesSvg = Array.from(rects.values())
     .map((m) => {
+      const isMcu = m.role === "mcu";
+      const isEsp = /esp|pi|pico/i.test(`${m.label || ""} ${m.id || ""}`);
       const style = ROLE_STYLES[m.role] || ROLE_STYLES.input;
+      const fill = isMcu ? (isEsp ? "#1e293b" : "#0f766e") : style.fill;
+      const stroke = isMcu ? (isEsp ? "#475569" : "#0d9488") : style.stroke;
+      const titleColor = isMcu ? "#f8fafc" : "#0f172a";
+      const subColor = isMcu ? "#cbd5e1" : "#475569";
       const dim = highlightId && highlightId !== m.id && !wires.some((w) => (w.from === highlightId && w.to === m.id) || (w.to === highlightId && w.from === m.id));
-      const pins = (m.pins || []).slice(0, m.role === "mcu" ? 5 : 2);
-      const pinText =
-        m.role === "mcu"
-          ? pins.map((p, i) => `<text x="${m.x + 14}" y="${m.y + 72 + i * 16}" font-size="10.2" fill="#334155" font-family="ui-monospace, monospace">• ${escapeHtml(String(p).slice(0, 22))}</text>`).join("")
-          : `<text x="${m.x + 12}" y="${m.y + (m.role === "power" ? 48 : 64)}" font-size="9.6" fill="#475569" font-family="ui-monospace, monospace">${escapeHtml(pins.join(" · ").slice(0, m.role === "power" ? 46 : 26))}</text>`;
+      const pins = (m.pins || []).slice(0, isMcu ? 6 : 2);
+      const hasIcon = !isMcu && m.role !== "power";
+      const pinText = isMcu
+        ? pins.map((p, i) => `<text x="${m.x + 14}" y="${m.y + 84 + i * 16}" font-size="9.5" fill="#e2e8f0" font-family="ui-monospace, monospace">▪ ${escapeHtml(String(p).slice(0, 24))}</text>`).join("")
+        : `<text x="${m.x + (m.role === "power" ? 54 : 12)}" y="${m.y + (m.role === "power" ? 52 : 76)}" font-size="9.2" fill="${subColor}" font-family="ui-monospace, monospace">${escapeHtml(pins.join(" · ").slice(0, m.role === "power" ? 44 : 28))}</text>`;
 
       const voltBadge = m.voltage
-        ? `<rect x="${m.x + m.w - 58}" y="${m.y + 9}" width="48" height="17" rx="5" fill="#ffffff" stroke="${style.stroke}" stroke-opacity="0.45"/>
-           <text x="${m.x + m.w - 34}" y="${m.y + 21}" font-size="8.8" font-weight="700" text-anchor="middle" fill="${style.stroke}" font-family="ui-monospace, monospace">${escapeHtml(String(m.voltage).slice(0, 7))}</text>`
+        ? `<rect x="${m.x + m.w - 56}" y="${m.y + 8}" width="46" height="16" rx="4" fill="#ffffff" stroke="${stroke}" stroke-opacity="0.5"/>
+           <text x="${m.x + m.w - 33}" y="${m.y + 19}" font-size="8.4" font-weight="800" text-anchor="middle" fill="${isMcu ? "#0f766e" : stroke}" font-family="ui-monospace, monospace">${escapeHtml(String(m.voltage).slice(0, 7))}</text>`
         : "";
 
       return `<g class="svg-module" data-mod-id="${escapeHtml(m.id)}" style="cursor:pointer" opacity="${dim ? 0.35 : 1}">
-        <rect x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}" rx="12" fill="${style.fill}" stroke="${style.stroke}" stroke-width="${highlightId === m.id ? 2.8 : 1.7}"/>
-        <text x="${m.x + 12}" y="${m.y + 20}" font-size="9" font-weight="800" fill="${style.stroke}" letter-spacing="0.06em" font-family="system-ui, sans-serif">${style.tag}</text>
+        <rect x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}" rx="${isMcu ? 10 : 12}" fill="${fill}" stroke="${stroke}" stroke-width="${highlightId === m.id ? 3.2 : 1.9}"/>
+        ${drawHardwareIcon(m)}
+        <text x="${m.x + (m.role === "power" ? 54 : 12)}" y="${m.y + 19}" font-size="8.5" font-weight="800" fill="${isMcu ? "#99f6e4" : stroke}" letter-spacing="0.06em" font-family="system-ui, sans-serif">${style.tag}</text>
         ${voltBadge}
-        <text x="${m.x + 12}" y="${m.y + (m.role === "mcu" ? 47 : m.role === "power" ? 34 : 43)}" font-size="11.8" font-weight="700" fill="#0f172a" font-family="system-ui, sans-serif">${escapeHtml(String(m.label || "").slice(0, m.role === "power" ? 38 : 24))}</text>
+        <text x="${m.x + (m.role === "power" ? 54 : hasIcon ? 50 : 12)}" y="${m.y + (isMcu ? 42 : m.role === "power" ? 36 : 47)}" font-size="11.2" font-weight="700" fill="${titleColor}" font-family="system-ui, sans-serif">${escapeHtml(String(m.label || "").slice(0, m.role === "power" ? 34 : 21))}</text>
         ${pinText}
       </g>`;
     })
     .join("");
 
+  const legendY = height - 18;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" id="JL-schematic-svg" role="img" aria-label="${escapeHtml(blueprint?.title || "Wiring Diagram")}">
     <defs>
       <pattern id="jlGrid" width="22" height="22" patternUnits="userSpaceOnUse">
         <path d="M 22 0 L 0 0 0 22" fill="none" stroke="#e2e8f0" stroke-width="0.7"/>
       </pattern>
     </defs>
-    <rect width="${width}" height="${height}" rx="12" fill="#ffffff"/>
-    <rect width="${width}" height="${height}" rx="12" fill="url(#jlGrid)" opacity="0.65"/>
-    <text x="20" y="29" font-size="12.5" font-weight="700" fill="#0f172a" font-family="system-ui, sans-serif">${escapeHtml(String(blueprint?.title || "Project Schematic").slice(0, 62))} — Signal &amp; Power Diagram</text>
-    <text x="${width - 20}" y="29" font-size="10" font-weight="600" fill="#64748b" text-anchor="end" font-family="system-ui, sans-serif">Tap any module to trace wires</text>
-    ${wirePaths}
+    <rect width="${width}" height="${height}" rx="12" fill="#f8fafc"/>
+    <rect width="${width}" height="${height}" rx="12" fill="url(#jlGrid)" opacity="0.75"/>
+    <text x="20" y="28" font-size="13" font-weight="800" fill="#0f172a" font-family="system-ui, sans-serif">${escapeHtml(String(blueprint?.title || "Project Schematic").slice(0, 56))} — Real Wiring Schematic</text>
+    <rect x="${width - 122}" y="12" width="102" height="22" rx="11" fill="#eff6ff" stroke="#2563eb" stroke-width="1"/>
+    <text x="${width - 71}" y="26.5" font-size="10" font-weight="700" fill="#1d4ed8" text-anchor="middle" font-family="system-ui, sans-serif">${wires.length} WIRES TOTAL</text>
     ${nodesSvg}
+    ${wirePaths}
+    <!-- Color Legend -->
+    <g font-size="9.5" font-weight="600" fill="#475569" font-family="system-ui, sans-serif">
+      <circle cx="24" cy="${legendY - 3}" r="4" fill="#ef4444"/><text x="32" y="${legendY}">+5V / Power</text>
+      <circle cx="116" cy="${legendY - 3}" r="4" fill="#334155"/><text x="124" y="${legendY}">GND (Common)</text>
+      <circle cx="226" cy="${legendY - 3}" r="4" fill="#2563eb"/><text x="234" y="${legendY}">Sensor Signal</text>
+      <circle cx="326" cy="${legendY - 3}" r="4" fill="#059669"/><text x="334" y="${legendY}">Output Control</text>
+      <circle cx="436" cy="${legendY - 3}" r="4" fill="#d97706"/><text x="444" y="${legendY}">PWM / I2C Data</text>
+      <text x="${width - 20}" y="${legendY}" text-anchor="end" fill="#64748b">Tap any module to isolate wires</text>
+    </g>
   </svg>`;
 }
 
@@ -170,15 +261,15 @@ export function downloadSvgFile(svgMarkup, title = "jugaadlab-diagram") {
   a.href = url;
   a.download = `${slug}-schematic.svg`;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function downloadPngFromSvg(svgMarkup, title = "jugaadlab-diagram") {
   return new Promise((resolve, reject) => {
     const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 42);
     const vbMatch = svgMarkup.match(/viewBox="0 0 (\d+) (\d+)"/);
-    const w = vbMatch ? Number(vbMatch[1]) * 2 : 1480;
-    const h = vbMatch ? Number(vbMatch[2]) * 2 : 900;
+    const w = vbMatch ? Number(vbMatch[1]) * 2 : 1640;
+    const h = vbMatch ? Number(vbMatch[2]) * 2 : 960;
     const blob = new Blob([svgMarkup], { type: "image/svg+xml;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const img = new Image();
