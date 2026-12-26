@@ -123,11 +123,8 @@
               <svg class="svg-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
               <span class="hide-xs">Tools</span>
             </button>
-            <button type="button" class="pill-btn" id="btn-lang-toggle" title="Switch Hinglish / English / हिंदी">
-              <span id="lang-label">Hinglish</span>
-            </button>
             <button type="button" class="icon-btn" id="btn-theme-toggle" title="Toggle Light / Dark Bench theme" aria-label="Toggle color theme">🌙</button>
-            <button type="button" class="pill-btn status-pill" id="btn-status-pill" title="View AI connection & owner setup">
+            <button type="button" class="pill-btn status-pill" id="btn-status-pill" title="View AI status">
               <span class="status-dot offline" id="status-dot"></span>
               <span id="status-text">Offline Ready</span>
             </button>
@@ -195,18 +192,16 @@
       </main>
     </div>
 
-    <!-- Settings & Owner API Setup Modal -->
+    <!-- Settings & Gmail Login Modal (Clean Student UI) -->
     <div class="modal-backdrop hidden" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-heading">
       <div class="modal-card wide">
         <div class="modal-header">
-          <h2 id="settings-heading">Settings &amp; AI Connection</h2>
+          <h2 id="settings-heading">Settings &amp; Account</h2>
           <button type="button" class="icon-btn" data-close="settings-modal" aria-label="Close">✕</button>
         </div>
         <div class="modal-tabs" id="settings-tabs">
           <button type="button" class="modal-tab active" data-stab="general">General</button>
           <button type="button" class="modal-tab" data-stab="account">Gmail Login</button>
-          <button type="button" class="modal-tab" data-stab="owner">Owner API Setup</button>
-          <button type="button" class="modal-tab" data-stab="byok">Advanced (Own Key)</button>
         </div>
         <div id="settings-content" class="modal-body"></div>
         <div class="modal-footer">

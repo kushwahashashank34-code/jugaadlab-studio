@@ -12,7 +12,7 @@ import { onRequestPost as chatPost } from "../functions/api/chat.js";
 import { onRequestPost as feedbackPost } from "../functions/api/feedback.js";
 import { createSessionToken, getSessionUser, onRequestMe } from "../functions/api/auth.js";
 import { onRequestGet as syncGet, onRequestPut as syncPut } from "../functions/api/sync.js";
-import { stripHiddenBlueprint } from "../js/engine/ai-client.js";
+import { stripHiddenBlueprint, detectUserLanguage } from "../js/engine/ai-client.js";
 import { mergeThreads } from "../js/engine/auth-sync.js";
 import {
   extractSuggestions,
@@ -415,7 +415,17 @@ await test("detectSimScene maps car/glove/launcher/plant/custom accurately & glo
   assert.equal(detectSimScene({ title: "Sign Language Flex Sensor Glove" }), "glove");
   assert.equal(detectSimScene({ title: "Automated Turret Launcher Gun" }), "launcher");
   assert.equal(detectSimScene({ title: "Auto Plant Watering System" }), "plant");
-  assert.equal(detectSimScene({ title: "Random Custom Gadget" }), "circuit");
+  assert.equal(detectSimScene({ title: "Touchless Smart Dustbin" }), "dustbin");
+  assert.equal(detectSimScene({ title: "Automatic Railway Crossing Gate" }), "traffic");
+  assert.equal(detectSimScene({ title: "Smart Parking System" }), "parking");
+  assert.equal(detectSimScene({ title: "180 Degree Ultrasonic Radar" }), "radar");
+  assert.equal(detectSimScene({ title: "Robotic Arm Pick and Place" }), "arm");
+  assert.equal(detectSimScene({ title: "Overhead Water Tank Overflow Alarm" }), "water-tank");
+  assert.equal(detectSimScene({ title: "Random Custom Gadget" }), "custom");
+
+  assert.equal(detectUserLanguage("मुझे स्मार्ट डस्टबिन बनाना है"), "hindi");
+  assert.equal(detectUserLanguage("smart dustbin kaise banaye"), "hinglish");
+  assert.equal(detectUserLanguage("Build an automatic ultrasonic dustbin"), "english");
 
   assert.equal(describeGloveGesture([0, 1, 0, 0, 0]).name, "1 FINGER (INDEX)");
   assert.equal(describeGloveGesture([1, 1, 1, 1, 1]).name, "CLOSED FIST");

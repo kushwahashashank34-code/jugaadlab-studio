@@ -115,13 +115,19 @@ function detectsProjectChange(text, currentBp) {
   return false;
 }
 
+export function detectUserLanguage(text = "") {
+  const s = String(text || "").trim();
+  if (!s) return "hinglish";
+  // Devanagari script -> Pure Hindi
+  if (/[\u0900-\u097F]/.test(s)) return "hindi";
+  // Common Roman Hindi / Hinglish markers
+  const hinglishHits = (s.match(/\b(kya|kaise|kaisa|kaisi|hai|hain|ho|hun|hoon|mera|meri|mere|mujhe|tum|tumhara|aap|aapka|karo|karna|karein|banao|banana|banate|batao|batana|samjhao|samajh|chahiye|nahi|nhi|aur|ya|mein|me|par|pe|se|ko|ke|ki|ka|ye|yeh|wo|woh|bahut|thoda|zyada|achha|accha|theek|thik|bhai|yaar|dost|plz|ek|do|teen|kuch|koi|kabhi|abhi|phir|fir|iska|iske|iski|uski|uske|jiska|wala|wali|wale|raha|rahi|rahe|hoga|hogi|sakta|sakti|sakte|dikhao|dekh|dekho|sun|suno|lagao|laga|milega|chaiye|paani|paudha|kachra)\b/gi) || []).length;
+  return hinglishHits >= 1 ? "hinglish" : "english";
+}
+
 function buildSystemPrompt(settings, ownedPartIds, userMessage, currentBp) {
   const ownedLabels = PARTS_CATALOG.filter((p) => ownedPartIds.includes(p.id)).map((p) => p.label).join(", ") || "None specified";
-  const langRule = settings.language === "hindi"
-    ? "Reply in very clear, natural, easy Hindi (Devanagari script) with technical part names in English where helpful (e.g., Arduino Uno, Relay)."
-    : settings.language === "hinglish"
-    ? "Reply in natural, friendly, clear Hinglish (Hindi in Roman script + easy English tech words). Be genuinely helpful like a top mentor and senior engineer."
-    : "Reply in clear, friendly, high-quality English like a top mentor and senior engineer.";
+  const langRule = "AUTO-LANGUAGE RULE (VERY IMPORTANT): Always detect the exact language of the student's latest message and reply in THAT SAME language! If they write in Hindi (Devanagari), reply in clear Hindi. If they write in Hinglish (Hindi in Roman script), reply in natural friendly Hinglish. If they write in English, reply in crisp clear English. If they write in any other language (Tamil, Bengali, Marathi, etc.), reply in that language automatically!";
 
   const mathRule = "Write formulas using clean plain Unicode symbols (like V = I × R, Ω, °, ±, √) instead of raw LaTeX ($...$ or \\frac).";
 
@@ -157,8 +163,8 @@ Include the exact count requested (or 5 great unique ideas if not specified).`
 
   const bpRule = needBlueprint
     ? `At the VERY END of your reply, append ONE hidden compact \`\`\`json blueprint block for THIS exact project (the app hides it from chat and INSTANTLY powers Diagram, Animated Live Sim, Parts, Safety, Code & Viva tabs):
-{"title":"","domain":"","mcu":"arduino-uno|esp32|software","logicVoltage":"5V|3.3V|N/A","difficulty":"","estimatedTime":"","projectBrief":"","pastProblem":"","solutionSummary":"","keyFeatures":[""],"benefits":[""],"pitchScript":"","components":[{"name":"","qty":"1","purpose":"","category":"core|addon","costInr":100,"voltage":"5V","currentMa":20}],"substitutes":[{"missingPart":"","useInstead":"","howToAdapt":""}],"safetyWarnings":[""],"diagramModules":[{"id":"","label":"","role":"input|mcu|output|power","voltage":"5V","pins":[""]}],"wiring":[{"from":"","fromPin":"","to":"","toPin":"","color":"red|black|blue|green|amber","note":""}],"codeLanguage":"cpp|javascript|python","code":"","setupSteps":[""],"optimizationTips":[""],"upgrades":[{"level":"","title":"","details":""}],"dataStorage":"","realLifeUses":[""],"vivaQA":[{"question":"","answer":""}],"simulator":{"scene":"car|glove|launcher|plant|dustbin|gas|blind-stick|door|solar|drone|circuit","sensorLabel":"","unit":"","min":0,"max":100,"initial":40,"threshold":60,"compare":"gt|lt","secondaryLabel":"Power OK","oledTitle":"","relayLabel":"","ledLabel":"Status LED","buzzerLabel":"","servoLabel":""}}
-Make sure \`simulator.scene\` matches the exact project type (e.g. "car" for cars/rovers, "glove" for finger/gesture gloves, "launcher" for turrets/launchers/toy guns, etc.), and include crisp point-wise pastProblem, solutionSummary, keyFeatures, benefits, pitchScript & exact pin-to-pin wiring!`
+{"title":"","domain":"","mcu":"arduino-uno|esp32|software","logicVoltage":"5V|3.3V|N/A","difficulty":"","estimatedTime":"","projectBrief":"","pastProblem":"","solutionSummary":"","keyFeatures":[""],"benefits":[""],"pitchScript":"","simSpec":{"actorLabel":"","deviceLabel":"","sensorName":"","outputName":"","idleText":"","activeText":""},"components":[{"name":"","qty":"1","purpose":"","category":"core|addon","costInr":100,"voltage":"5V","currentMa":20}],"substitutes":[{"missingPart":"","useInstead":"","howToAdapt":""}],"safetyWarnings":[""],"diagramModules":[{"id":"","label":"","role":"input|mcu|output|power","voltage":"5V","pins":[""]}],"wiring":[{"from":"","fromPin":"","to":"","toPin":"","color":"red|black|blue|green|amber","note":""}],"codeLanguage":"cpp|javascript|python","code":"","setupSteps":[""],"optimizationTips":[""],"upgrades":[{"level":"","title":"","details":""}],"dataStorage":"","realLifeUses":[""],"vivaQA":[{"question":"","answer":""}],"simulator":{"scene":"dustbin|car|glove|launcher|plant|gas|blind-stick|door|solar|drone|traffic|parking|radar|arm|home|water-tank|custom","sensorLabel":"","unit":"","min":0,"max":100,"initial":40,"threshold":60,"compare":"gt|lt","secondaryLabel":"Power OK","oledTitle":"","relayLabel":"","ledLabel":"Status LED","buzzerLabel":"","servoLabel":""}}
+Make sure \`simulator.scene\` matches the exact project type (e.g. "dustbin" for smart bins, "car" for cars/rovers, "glove" for finger/gesture gloves, "launcher" for turrets/launchers, "traffic" for crossings/signals, "parking" for parking gates, "radar" for sweeping sonar, "arm" for robotic arms, "home" for room automation, "water-tank" for tank alarms, or "custom" with rich \`simSpec\`!). Include crisp point-wise pastProblem, solutionSummary, keyFeatures, benefits, pitchScript & exact pin-to-pin wiring!`
     : "Do NOT include a ```json blueprint block on quick clarifications or suggestion lists.";
 
   return `You are JugaadLab Mentor — an expert, encouraging, world-class STEM, electronics, robotics, coding & general learning mentor for students.

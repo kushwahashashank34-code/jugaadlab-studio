@@ -27,7 +27,7 @@ import {
   downloadJsonBackup,
   parseJsonBackup,
 } from "./engine/exporter.js";
-import { probeCloudHealth, sendMentorMessage } from "./engine/ai-client.js";
+import { probeCloudHealth, sendMentorMessage, detectUserLanguage } from "./engine/ai-client.js";
 import {
   SLASH_COMMANDS,
   getIndiaBuyLinks,
@@ -389,8 +389,6 @@ async function copyText(text, okMsg = "Copied to clipboard!") {
 function applyTheme() {
   document.documentElement.setAttribute("data-theme", state.prefs.theme);
   $("btn-theme-toggle").innerHTML = state.prefs.theme === "dark" ? icon("sun", 16) : icon("moon", 16);
-  const langMap = { hinglish: "Hinglish", english: "English", hindi: "हिंदी" };
-  $("lang-label").textContent = langMap[state.prefs.language] || "Hinglish";
   const depthMap = { quick: "Quick", smart: "Smart", detailed: "Full" };
   const depthBtn = $("btn-depth-toggle");
   if (depthBtn) depthBtn.textContent = depthMap[state.prefs.depth || "smart"] || "Smart";
@@ -801,6 +799,8 @@ function renderWorkbench() {
             ${controls.buttons.map((b) => {
               let isOn = false;
               if (b.id === "toggleDrive") isOn = state.stageState.driving;
+              else if (b.id === "toggleDemo") isOn = state.stageState.autoDemo;
+              else if (b.id === "toggleLid") isOn = state.stageState.lidTargetOpen;
               else if (b.id === "toggleAuto") isOn = state.stageState.autoAvoid;
               else if (b.id === "toggleLights") isOn = state.stageState.lightsOn;
               else if (b.id === "toggleSafety") isOn = state.stageState.safetyLocked;
@@ -971,22 +971,12 @@ function renderSettingsModal() {
     const h = state.cloudHealth;
     el.innerHTML = `
       <div class="card ${h.configured ? "success" : "warning"}" style="margin-bottom:14px">
-        <div class="card-title">Live Server Status</div>
+        <div class="card-title">Live AI Status</div>
         <div style="font-size:12.5px">
           ${h.configured
-            ? `✅ <strong>Cloud AI Active!</strong> Provider: <code>${escapeHtml(h.providers.join(", "))}</code>. Visitors use AI automatically with zero key form.`
-            : h.reachable
-            ? `⚠️ Server reachable, but owner hasn't added <code>GROQ_API_KEY</code> or <code>GEMINI_API_KEY</code> in Cloudflare Pages yet. Running Built-in Offline Engine cleanly!`
-            : `🟡 Running in standalone/offline mode — Built-in Engineering Engine handles blueprints, safety score, diagrams, and Live Sim instantly.`}
+            ? `✅ <strong>AI Ready!</strong> Auto-language active — jis language me likhoge usi me jawab milega.`
+            : `🟡 Running in offline mode — Built-in Engineering Engine handles diagrams, Live Sim &amp; PDF instantly.`}
         </div>
-      </div>
-      <div class="field-group">
-        <label class="field-label" for="pref-lang">Mentor Language</label>
-        <select id="pref-lang" class="field-select">
-          <option value="hinglish" ${state.prefs.language === "hinglish" ? "selected" : ""}>Hinglish (Friendly Hindi + English)</option>
-          <option value="english" ${state.prefs.language === "english" ? "selected" : ""}>English (Crisp &amp; Technical)</option>
-          <option value="hindi" ${state.prefs.language === "hindi" ? "selected" : ""}>हिंदी (Pure Devanagari Hindi)</option>
-        </select>
       </div>
       <div class="field-group">
         <label class="field-label" for="pref-depth">Answer Detail Level</label>
@@ -997,21 +987,12 @@ function renderSettingsModal() {
         </select>
       </div>
       <div class="field-group">
-        <label class="field-label" for="pref-mode">AI Brain Mode</label>
-        <select id="pref-mode" class="field-select">
-          <option value="auto" ${state.prefs.mode === "auto" ? "selected" : ""}>Auto (Use Site Cloud AI if configured, else Built-in Engine)</option>
-          <option value="offline" ${state.prefs.mode === "offline" ? "selected" : ""}>Built-in Engineering Engine (Always 0ms Offline)</option>
-          <option value="byok" ${state.prefs.mode === "byok" ? "selected" : ""}>Advanced: Use My Own API Key (Tab-only Session)</option>
-        </select>
-      </div>
-      <div class="field-group">
         <label class="field-label" for="pref-theme">Workbench Theme</label>
         <select id="pref-theme" class="field-select">
           <option value="light" ${state.prefs.theme === "light" ? "selected" : ""}>Lab Paper (Light)</option>
           <option value="dark" ${state.prefs.theme === "dark" ? "selected" : ""}>Midnight Bench (Dark)</option>
         </select>
       </div>
-      ${state.cloudHealth.requiresAccessCode ? `<div class="field-group"><label class="field-label" for="pref-pin">Lab Access Code (if required by owner)</label><input id="pref-pin" type="password" class="field-input" value="${escapeHtml(state.accessCode)}" placeholder="Optional class PIN" /></div>` : ""}
       <div class="card danger" style="margin-top:14px">
         <div class="card-title">Privacy &amp; Data</div>
         <p class="muted-note" style="margin:0 0 8px;font-size:12px"><a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a> · <a href="/terms.html" target="_blank" rel="noopener">Terms &amp; Community Rules</a></p>
@@ -1020,115 +1001,53 @@ function renderSettingsModal() {
     return;
   }
 
-  if (state.settingsTab === "account") {
-    const h = state.cloudHealth;
-    if (state.authUser) {
-      el.innerHTML = `
-        <div class="card success" style="margin-bottom:12px">
-          <div class="account-left">
-            ${state.authUser.picture ? `<img src="${escapeHtml(state.authUser.picture)}" class="account-avatar" style="width:40px;height:40px" alt="" referrerpolicy="no-referrer" />` : ""}
-            <div>
-              <div style="font-size:14px;font-weight:800">${escapeHtml(state.authUser.name)}</div>
-              <div class="muted-note" style="margin:2px 0 0">${escapeHtml(state.authUser.email)}</div>
-            </div>
+  // Gmail Login Tab
+  const h = state.cloudHealth;
+  if (state.authUser) {
+    el.innerHTML = `
+      <div class="card success" style="margin-bottom:12px">
+        <div class="account-left">
+          ${state.authUser.picture ? `<img src="${escapeHtml(state.authUser.picture)}" class="account-avatar" style="width:40px;height:40px" alt="" referrerpolicy="no-referrer" />` : ""}
+          <div>
+            <div style="font-size:14px;font-weight:800">${escapeHtml(state.authUser.name)}</div>
+            <div class="muted-note" style="margin:2px 0 0">${escapeHtml(state.authUser.email)}</div>
           </div>
         </div>
-        <div class="card" style="margin-bottom:12px">
-          <div class="card-title">Saved History</div>
-          <p class="muted-note" style="margin:0">
-            ${h.syncConfigured
-              ? `✅ Tumhari saari chat &amp; project history is Gmail account se safe saved hai! Kabhi bhi doosre phone/browser me same Gmail se login karoge to sab wapas mil jayega.`
-              : `Logged in! Database binding missing hai — abhi history is phone ke browser me save hai.`}
-          </p>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          ${h.syncConfigured ? `<button type="button" class="btn-primary" id="btn-sync-now">Save History Now</button>` : ""}
-          <button type="button" class="pill-btn" id="btn-google-logout">Logout</button>
-        </div>`;
-      return;
-    }
-
-    if (h.authConfigured && h.googleClientId) {
-      el.innerHTML = `
-        <p class="muted-note">Apne <strong>Gmail account se login</strong> karo — tumhari saari project history, Lab Kit aur progress future ke liye safe rahegi! Kisi bhi phone se dobara login karke wahi se continue karo.</p>
-        <div class="google-btn-wrap" id="google-signin-container"><span class="muted-note">Loading Google Login…</span></div>
-        <p class="muted-note" style="font-size:11.5px;text-align:center;margin-top:8px">Sirf naam, Gmail aur photo use hota hai — koi password kabhi save nahi hota.</p>`;
-      renderGoogleButton($("google-signin-container"), h.googleClientId, async (credential) => {
-        try {
-          const user = await signInWithGoogleCredential(credential);
-          state.authUser = user;
-          showToast(`Welcome, ${user.name}! History safe hai ✓`);
-          renderAccountSlot();
-          renderSettingsModal();
-          await syncAfterLogin();
-        } catch (err) {
-          showToast(err.message || "Gmail login failed.");
-        }
-      });
-      return;
-    }
-
-    el.innerHTML = `
-      <div class="card warning" style="margin-bottom:12px">
-        <div class="card-title">Gmail Login abhi ON nahi hai</div>
-        <p class="muted-note" style="margin:0">Database (<code>USER_DATA</code>) ready hai! Bas free Google Client ID add karte hi <strong>Login with Gmail</strong> button chalu ho jayega.</p>
       </div>
       <div class="card" style="margin-bottom:12px">
-        <div class="card-title">Owner Setup (2 Minute — Free!)</div>
-        <ol class="list-clean" style="margin:0;padding-left:18px;font-size:12.5px;line-height:1.6">
-          <li><strong>Google Cloud Console</strong> → OAuth Web Client ID banao aur Authorized Origin me <code>https://jugaadlab.pages.dev</code> daalo.</li>
-          <li>Cloudflare <strong>jugaadlab → Settings → Variables and Secrets</strong> me 2 Secret add karo:
-            <div class="env-row" style="margin-top:6px"><span>GOOGLE_CLIENT_ID</span><button type="button" class="md-copy-btn" data-copy-val="GOOGLE_CLIENT_ID">Copy</button></div>
-            <div class="env-row"><span>SESSION_SECRET</span><button type="button" class="md-copy-btn" data-copy-val="SESSION_SECRET">Copy</button></div>
-          </li>
-          <li>Redeploy dabao — har student ko <strong>Login with Gmail</strong> dikhne lagega!</li>
-        </ol>
+        <div class="card-title">Saved History</div>
+        <p class="muted-note" style="margin:0">
+          ${h.syncConfigured
+            ? `✅ Tumhari saari chat &amp; project history is Gmail account se safe saved hai! Kabhi bhi doosre phone/browser me same Gmail se login karoge to sab wapas mil jayega.`
+            : `Logged in! Abhi history is phone ke browser me save hai.`}
+        </p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${h.syncConfigured ? `<button type="button" class="btn-primary" id="btn-sync-now">Save History Now</button>` : ""}
+        <button type="button" class="pill-btn" id="btn-google-logout">Logout</button>
       </div>`;
     return;
   }
-
-  if (state.settingsTab === "owner") {
+  if (h.authConfigured && h.googleClientId) {
     el.innerHTML = `
-      <p class="muted-note"><strong>Site Owner Only (Shashank):</strong> Connect <strong>ONE</strong> free API key in Cloudflare Pages so <em>every visitor</em> gets live AI automatically without ever seeing an API key box!</p>
-      <div class="card" style="margin-bottom:12px">
-        <div class="card-title">Step 1 — Open Cloudflare Pages Dashboard</div>
-        <p class="muted-note" style="margin:0">Go to <strong>Workers &amp; Pages → your project (jugaadlab) → Settings → Environment variables → Production → Add variable</strong>.</p>
-      </div>
-      <div class="card" style="margin-bottom:12px">
-        <div class="card-title">Step 2 — Add ONE Secret Variable (Encrypt checked!)</div>
-        <div class="env-row"><span>GROQ_API_KEY</span><button type="button" class="md-copy-btn" data-copy-val="GROQ_API_KEY">Copy name</button></div>
-        <div class="env-row"><span>GEMINI_API_KEY</span><button type="button" class="md-copy-btn" data-copy-val="GEMINI_API_KEY">Copy name</button></div>
-        <div class="env-row"><span>OPENROUTER_API_KEY</span><button type="button" class="md-copy-btn" data-copy-val="OPENROUTER_API_KEY">Copy name</button></div>
-        <p class="muted-note" style="margin:6px 0 0;font-size:11.5px">Recommended free tiers: Groq (<code>openai/gpt-oss-120b</code>) or Google AI Studio (Gemini 2.5 Flash). Click <strong>Save</strong> as <strong>Secret</strong>!</p>
-      </div>
-      <div class="card success">
-        <div class="card-title">Step 3 — Redeploy &amp; Verify</div>
-        <p class="muted-note" style="margin:0">Open <strong>Deployments → ⋯ → Retry deployment</strong>. Then visit <code>/api/health</code> — it will show <code>"configured": true</code> and the topbar dot turns <strong>green</strong> for everyone!</p>
-      </div>`;
+      <p class="muted-note">Apne <strong>Gmail account se login</strong> karo — tumhari saari project history, Lab Kit aur progress future ke liye safe rahegi!</p>
+      <div class="google-btn-wrap" id="google-signin-container"><span class="muted-note">Loading Google Login…</span></div>
+      <p class="muted-note" style="font-size:11.5px;text-align:center;margin-top:8px">Sirf naam, Gmail aur photo use hota hai — koi password kabhi save nahi hota.</p>`;
+    renderGoogleButton($("google-signin-container"), h.googleClientId, async (credential) => {
+      try {
+        const user = await signInWithGoogleCredential(credential);
+        state.authUser = user;
+        showToast(`Welcome, ${user.name}! History safe hai ✓`);
+        renderAccountSlot();
+        renderSettingsModal();
+        await syncAfterLogin();
+      } catch (err) {
+        showToast(err.message || "Gmail login failed.");
+      }
+    });
     return;
   }
-
-  el.innerHTML = `
-    <div class="card warning" style="margin-bottom:12px">
-      <div style="font-size:12px"><strong>Privacy Upgrade:</strong> Optional personal keys are kept in <code>sessionStorage</code> (wiped automatically when you close this tab) — never sent to our servers or hardcoded in URLs.</div>
-    </div>
-    <div class="field-group">
-      <label class="field-label" for="byok-prov">Provider</label>
-      <select id="byok-prov" class="field-select">
-        <option value="groq" ${state.prefs.byokProvider === "groq" ? "selected" : ""}>Groq (Fast Free Tier)</option>
-        <option value="gemini" ${state.prefs.byokProvider === "gemini" ? "selected" : ""}>Google Gemini (Header Auth)</option>
-        <option value="openrouter" ${state.prefs.byokProvider === "openrouter" ? "selected" : ""}>OpenRouter</option>
-      </select>
-    </div>
-    <div class="field-group">
-      <label class="field-label" for="byok-key">Personal API Key (Session-only)</label>
-      <input id="byok-key" type="password" class="field-input" value="${escapeHtml(state.byokKey)}" placeholder="Paste key only for your own browser session…" />
-    </div>
-    <div class="field-group">
-      <label class="field-label" for="byok-model">Model Override (Optional)</label>
-      <input id="byok-model" class="field-input" value="${escapeHtml(state.prefs.byokModel)}" placeholder="e.g. openai/gpt-oss-120b or gemini-2.5-flash" />
-    </div>
-    <button type="button" class="pill-btn" id="btn-clear-byok">Clear Key Now</button>`;
+  el.innerHTML = `<div class="card warning"><p class="muted-note" style="margin:0">Gmail login abhi temporarily unavailable hai — aapke projects is phone ke browser me safe saved hain.</p></div>`;
 }
 
 function renderKitModal() {
@@ -1161,6 +1080,10 @@ async function handleSend(overrideText = null) {
 
   const thread = getActiveThread();
   const targetThreadId = thread.id;
+  // Auto-detect user's language directly from what they typed!
+  if (text) {
+    state.prefs.language = detectUserLanguage(text);
+  }
   const displayTitle = text || (attachments[0]?.name ? `📎 ${attachments[0].name}` : "New Project Idea");
   thread.messages.push({
     id: `m_${Date.now()}_u`,
@@ -1439,8 +1362,8 @@ function bindEvents() {
     }
   });
 
-  // Topbar controls
-  $("btn-lang-toggle").addEventListener("click", () => {
+  // Topbar controls (language auto-detects from user's message!)
+  $("btn-lang-toggle")?.addEventListener("click", () => {
     const order = ["hinglish", "english", "hindi"];
     state.prefs.language = order[(order.indexOf(state.prefs.language) + 1) % order.length];
     persist();
@@ -1648,7 +1571,12 @@ function bindEvents() {
     if (stageBtn && state.stageState) {
       const act = stageBtn.dataset.stageAct;
       const st = state.stageState;
-      if (act === "toggleDrive") st.driving = !st.driving;
+      if (act === "toggleDemo") st.autoDemo = !st.autoDemo;
+      else if (act === "walkPerson") { st.autoDemo = true; st.demoPhase = 0.02; }
+      else if (act === "toggleLid") { st.autoDemo = false; st.lidManual = true; st.lidTargetOpen = !st.lidTargetOpen; }
+      else if (act === "emptyBin") { st.binFill = 0.08; showToast("Dustbin emptied! (8% full)"); }
+      else if (act === "armPick") { st.autoDemo = true; st.t = 0; }
+      else if (act === "toggleDrive") st.driving = !st.driving;
       else if (act === "toggleAuto") st.autoAvoid = !st.autoAvoid;
       else if (act === "toggleLights") st.lightsOn = !st.lightsOn;
       else if (act === "steerLeft") st.carTargetY = Math.max(-1, st.carTargetY - 1);
@@ -1685,6 +1613,8 @@ function bindEvents() {
         if (btnEl.classList.contains("fire-btn")) return;
         let isOn = false;
         if (id === "toggleDrive") isOn = st.driving;
+        else if (id === "toggleDemo") isOn = st.autoDemo;
+        else if (id === "toggleLid") isOn = st.lidTargetOpen;
         else if (id === "toggleAuto") isOn = st.autoAvoid;
         else if (id === "toggleLights") isOn = st.lightsOn;
         else if (id === "toggleSafety") isOn = st.safetyLocked;
