@@ -115,19 +115,50 @@ function detectsProjectChange(text, currentBp) {
   return false;
 }
 
+/**
+ * Default language is ALWAYS Hinglish (Roman Hindi + simple English).
+ * Only switches to Hindi (Devanagari), pure English, or back to Hinglish
+ * when the student EXPLICITLY asks to reply/speak/explain in that language.
+ */
 export function detectUserLanguage(text = "") {
-  const s = String(text || "").trim();
+  const s = String(text || "").trim().toLowerCase();
   if (!s) return "hinglish";
-  // Devanagari script -> Pure Hindi
-  if (/[\u0900-\u097F]/.test(s)) return "hindi";
-  // Common Roman Hindi / Hinglish markers
-  const hinglishHits = (s.match(/\b(kya|kaise|kaisa|kaisi|hai|hain|ho|hun|hoon|mera|meri|mere|mujhe|tum|tumhara|aap|aapka|karo|karna|karein|banao|banana|banate|batao|batana|samjhao|samajh|chahiye|nahi|nhi|aur|ya|mein|me|par|pe|se|ko|ke|ki|ka|ye|yeh|wo|woh|bahut|thoda|zyada|achha|accha|theek|thik|bhai|yaar|dost|plz|ek|do|teen|kuch|koi|kabhi|abhi|phir|fir|iska|iske|iski|uski|uske|jiska|wala|wali|wale|raha|rahi|rahe|hoga|hogi|sakta|sakti|sakte|dikhao|dekh|dekho|sun|suno|lagao|laga|milega|chaiye|paani|paudha|kachra)\b/gi) || []).length;
-  return hinglishHits >= 1 ? "hinglish" : "english";
+
+  // Explicit switch back to Hinglish
+  if (/^hinglish$/.test(s) || /\b(in|to|back to)\s+hinglish\b|\bhinglish\s+(me|mein|mai|m|please|plz|only|language|reply|batao|bolo|likho|samjhao)\b/.test(s)) {
+    return "hinglish";
+  }
+
+  // Explicit request for pure Hindi (Devanagari)
+  if (
+    /^(hindi|pure hindi|shuddh hindi|हिंदी|हिन्दी)$/.test(s) ||
+    /\b(in|to|into|pure|shuddh|only|reply in|answer in|speak in|write in|talk in|explain in|translate to|translate in)\s+hindi\b/.test(s) ||
+    /\bhindi\s+(me|mein|mai|m|please|plz|only|language|bhasha|batao|bolo|likho|samjhao|jawab|answer|reply)\b/.test(s) ||
+    /(हिंदी|हिन्दी)\s*(में|मे|भाषा|बोलो|बताओ|लिखो|समझाओ|जवाब)/.test(s)
+  ) {
+    return "hindi";
+  }
+
+  // Explicit request for pure English
+  if (
+    /^(english|pure english)$/.test(s) ||
+    /\b(in|to|into|pure|only|reply in|answer in|speak in|write in|talk in|explain in|translate to|translate in)\s+english\b/.test(s) ||
+    /\benglish\s+(me|mein|mai|m|please|plz|only|language|bhasha|batao|bolo|likho|samjhao|jawab|answer|reply)\b/.test(s)
+  ) {
+    return "english";
+  }
+
+  // Default ALWAYS Hinglish!
+  return "hinglish";
 }
 
 function buildSystemPrompt(settings, ownedPartIds, userMessage, currentBp) {
   const ownedLabels = PARTS_CATALOG.filter((p) => ownedPartIds.includes(p.id)).map((p) => p.label).join(", ") || "None specified";
-  const langRule = "AUTO-LANGUAGE RULE (VERY IMPORTANT): Always detect the exact language of the student's latest message and reply in THAT SAME language! If they write in Hindi (Devanagari), reply in clear Hindi. If they write in Hinglish (Hindi in Roman script), reply in natural friendly Hinglish. If they write in English, reply in crisp clear English. If they write in any other language (Tamil, Bengali, Marathi, etc.), reply in that language automatically!";
+  const langRule = settings.language === "hindi"
+    ? "LANGUAGE RULE (EXPLICITLY REQUESTED): The student explicitly asked for Hindi. Reply in clear, friendly pure Hindi (Devanagari script) with easy technical terms."
+    : settings.language === "english"
+    ? "LANGUAGE RULE (EXPLICITLY REQUESTED): The student explicitly asked for English. Reply in crisp, clear, friendly English."
+    : "DEFAULT LANGUAGE RULE (VERY IMPORTANT — FOLLOW STRICTLY): ALWAYS reply in natural, friendly, easy Hinglish (Hindi written in Roman/English letters mixed with simple English technical words — e.g. \"Arduino Uno ke pin 9 par servo connect karo\"). Do NOT switch to pure English or pure Hindi (Devanagari) just because the student's question is written in English or Hindi! ONLY switch to pure Hindi (Devanagari), pure English, or any other language (Tamil, Bengali, Marathi, Bhojpuri, etc.) if the student EXPLICITLY ASKS you to reply/speak/explain in that language (for example: \"Hindi me batao\", \"reply in English\", \"Tamil me samjhao\"). Otherwise, ALWAYS answer in Hinglish!";
 
   const mathRule = "Write formulas using clean plain Unicode symbols (like V = I × R, Ω, °, ±, √) instead of raw LaTeX ($...$ or \\frac).";
 

@@ -358,7 +358,7 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
         const reply = await askAiOnce({
           settings: { ...state.prefs, byokKey: state.byokKey, accessCode: state.accessCode },
           cloudHealth: state.cloudHealth,
-          systemPrompt: `You are a helpful Arduino/Python/JS debugger for students. Reply in clear ${state.prefs.language === "hindi" ? "Hindi (Devanagari)" : state.prefs.language === "english" ? "English" : "Hinglish"}. Explain WHAT caused the error, HOW to fix it step by step, and show the corrected snippet.`,
+          systemPrompt: "You are a helpful Arduino/Python/JS debugger for students. ALWAYS reply in friendly Hinglish (Roman Hindi + simple English) unless the student explicitly asks for Hindi (Devanagari), English, or another language. Explain WHAT caused the error, HOW to fix it step by step, and show the corrected snippet.",
           userMessage: txt,
         });
         state.toolErrorReply = reply;
@@ -375,7 +375,7 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
         const q = await askAiOnce({
           settings: { ...state.prefs, byokKey: state.byokKey, accessCode: state.accessCode },
           cloudHealth: state.cloudHealth,
-          systemPrompt: "You are a friendly science exhibition judge. Ask EXACTLY ONE practical viva question (under 25 words) about this student project. No preamble.",
+          systemPrompt: "You are a friendly science exhibition judge. Ask EXACTLY ONE practical viva question (under 25 words) in simple Hinglish about this student project. No preamble.",
           userMessage: `Project: ${bp?.title || "Arduino Smart Project"} (${bp?.projectBrief || "basic sensor automation"})`,
         });
         state.toolVivaQ = q.trim();
@@ -394,7 +394,7 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
         const fb = await askAiOnce({
           settings: { ...state.prefs, byokKey: state.byokKey, accessCode: state.accessCode },
           cloudHealth: state.cloudHealth,
-          systemPrompt: `You are a fair, encouraging science exhibition judge. Grade the student's answer out of 10 (bold **Score: X/10**), praise what's right, and give 1-2 short tips in ${state.prefs.language === "hindi" ? "Hindi (Devanagari)" : state.prefs.language === "english" ? "English" : "Hinglish"} to impress real judges.`,
+          systemPrompt: "You are a fair, encouraging science exhibition judge. Grade the student's answer out of 10 (bold **Score: X/10**), praise what's right, and give 1-2 short tips in friendly Hinglish (switch only if the student explicitly asks for Hindi/English/other language) to impress real judges.",
           userMessage: `Question: ${state.toolVivaQ}\nStudent Answer: ${ans}`,
         });
         state.toolVivaFeedback = fb;

@@ -423,9 +423,15 @@ await test("detectSimScene maps car/glove/launcher/plant/custom accurately & glo
   assert.equal(detectSimScene({ title: "Overhead Water Tank Overflow Alarm" }), "water-tank");
   assert.equal(detectSimScene({ title: "Random Custom Gadget" }), "custom");
 
-  assert.equal(detectUserLanguage("मुझे स्मार्ट डस्टबिन बनाना है"), "hindi");
+  assert.equal(detectUserLanguage("मुझे स्मार्ट डस्टबिन बनाना है"), "hinglish");
   assert.equal(detectUserLanguage("smart dustbin kaise banaye"), "hinglish");
-  assert.equal(detectUserLanguage("Build an automatic ultrasonic dustbin"), "english");
+  assert.equal(detectUserLanguage("Build an automatic ultrasonic dustbin"), "hinglish");
+  assert.equal(detectUserLanguage("Hindi me batao smart dustbin kaise banaye"), "hindi");
+  assert.equal(detectUserLanguage("Reply in Hindi please"), "hindi");
+  assert.equal(detectUserLanguage("हिंदी में बताओ"), "hindi");
+  assert.equal(detectUserLanguage("Explain ohm's law in English"), "english");
+  assert.equal(detectUserLanguage("english me jawab do"), "english");
+  assert.equal(detectUserLanguage("back to hinglish please"), "hinglish");
 
   assert.equal(describeGloveGesture([0, 1, 0, 0, 0]).name, "1 FINGER (INDEX)");
   assert.equal(describeGloveGesture([1, 1, 1, 1, 1]).name, "CLOSED FIST");
