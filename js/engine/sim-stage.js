@@ -1,25 +1,24 @@
 /**
- * JugaadLab Studio v3 — Rich Storyboarded Animated Live Simulation Engine
- * - Auto-Demo plays smoothly the instant a student opens Live Sim!
- * - Detailed real-life animated scenes:
- *   dustbin | car | glove | launcher | plant | gas | blind-stick | door | solar |
- *   drone | traffic | parking | radar | arm | home | water-tank | custom (universal!)
- * - Every custom/unknown project uses AI-provided `simSpec` (actor, device, sensor, output)
- *   so literally ANY project gets a meaningful, easy-to-understand animated simulation!
+ * JugaadLab Studio v4 — Bright Illustrated Character Storyboard Simulator
+ * Clean daylight cartoon aesthetic inspired by real science-exhibition storyboards:
+ * - Moving student character (white shirt, backpack, navy pants, sneakers)
+ * - Potted plant, sunlit wall, warm floor tiles, rounded blue/green status pills
+ * - Works smoothly for EVERY project type via dedicated scenes + rich Universal Storyboard!
+ * - Exports crisp 2-panel Before/After Storyboard canvases for PDF & Poster PNG!
  */
 
 const VALID_SCENES = new Set([
-  "dustbin", "car", "glove", "launcher", "plant", "gas", "blind-stick",
-  "door", "solar", "drone", "traffic", "parking", "radar", "arm",
-  "home", "water-tank", "custom",
+  "dustbin", "voice-lamp", "car", "glove", "launcher", "plant", "gas",
+  "blind-stick", "door", "solar", "drone", "traffic", "parking", "radar",
+  "arm", "home", "water-tank", "custom",
 ]);
 
 export function detectSimScene(bp) {
   const explicit = String(bp?.simulator?.scene || "").toLowerCase().trim();
-  if (VALID_SCENES.has(explicit) && explicit !== "circuit") return explicit;
-
   const blob = `${bp?.title || ""} ${bp?.domain || ""} ${bp?.projectBrief || ""} ${(bp?.components || []).map((c) => c.name).join(" ")}`.toLowerCase();
 
+  if (/\b(voice|clap|sound|mic|ky-?037|ky-?038|noise)\b.*\b(lamp|light|bulb|led|fan|switch|room)\b|\b(voice[- ]activated|clap\s*switch)\b/.test(blob)) return "voice-lamp";
+  if (VALID_SCENES.has(explicit) && explicit !== "circuit") return explicit;
   if (/\b(dustbin|trash|garbage|waste\s*bin|smart\s*bin|kachra)\b/.test(blob)) return "dustbin";
   if (/\b(glove|finger|hand\s*gesture|sign\s*language|flex\s*sensor|bionic\s*hand|prosthetic)\b/.test(blob)) return "glove";
   if (/\b(gun|turret|launcher|blaster|cannon|shooter|missile|dart|laser\s*tag|nerf|catapult)\b/.test(blob)) return "launcher";
@@ -28,7 +27,7 @@ export function detectSimScene(bp) {
   if (/\b(radar|sonar\s*scanner|180\s*degree|sweeping\s*sensor)\b/.test(blob)) return "radar";
   if (/\b(robotic\s*arm|robot\s*arm|pick\s*and\s*place|gripper|crane|hydraulic\s*arm)\b/.test(blob)) return "arm";
   if (/\b(water\s*tank|overhead\s*tank|tank\s*overflow|flood\s*alarm|rain\s*alarm|sump)\b/.test(blob)) return "water-tank";
-  if (/\b(smart\s*home|home\s*automation|clap\s*switch|room\s*light|bluetooth\s*home|voice\s*home|appliance|bulb\s*control)\b/.test(blob)) return "home";
+  if (/\b(smart\s*home|home\s*automation|room\s*light|bluetooth\s*home|appliance|bulb\s*control)\b/.test(blob)) return "home";
   if (/\b(car|rc\s*car|rover|vehicle|truck|bus|robot\s*car|line\s*follower|obstacle\s*avoid|bluetooth\s*car|self\s*driving|smart\s*car|ambulance)\b/.test(blob)) return "car";
   if (/\b(plant|soil|moisture|irrigat|garden|watering|crop|farm|paudha|sinchai)\b/.test(blob)) return "plant";
   if (/\b(gas|lpg|smoke|fire|flame|air\s*quality|aqi|pollution|co2|mq-?2|mq-?135)\b/.test(blob)) return "gas";
@@ -40,92 +39,28 @@ export function detectSimScene(bp) {
 }
 
 export function getSceneControls(scene) {
-  const autoBtn = { id: "toggleDemo", label: "Auto Demo", type: "toggle" };
+  const autoBtn = { id: "toggleDemo", label: "Auto Story", type: "toggle" };
   switch (scene) {
     case "dustbin":
-      return {
-        label: "Touchless Dustbin Live Demo",
-        buttons: [
-          autoBtn,
-          { id: "walkPerson", label: "Person Approach", type: "action" },
-          { id: "toggleLid", label: "Open / Close Lid", type: "toggle" },
-          { id: "emptyBin", label: "Empty Bin", type: "action" },
-        ],
-      };
+      return { label: "Live Storyboard Controls", buttons: [autoBtn, { id: "walkPerson", label: "Walk & Drop Trash", type: "action" }, { id: "toggleLid", label: "Open / Close Lid", type: "toggle" }, { id: "emptyBin", label: "Empty Bin", type: "action" }] };
+    case "voice-lamp":
+      return { label: "Voice / Clap Lamp Controls", buttons: [autoBtn, { id: "clapTrigger", label: "Clap / Speak!", type: "action" }, { id: "toggleLights", label: "Lamp ON/OFF", type: "toggle" }] };
     case "car":
-      return {
-        label: "Smart Car Controls",
-        buttons: [
-          { id: "toggleDrive", label: "Drive / Stop", type: "toggle" },
-          { id: "toggleAuto", label: "Auto-Avoid", type: "toggle" },
-          { id: "steerLeft", label: "← Left", type: "action" },
-          { id: "steerRight", label: "Right →", type: "action" },
-          { id: "toggleLights", label: "Lights", type: "toggle" },
-          { id: "horn", label: "Horn", type: "pulse" },
-        ],
-      };
+      return { label: "Smart Car Controls", buttons: [{ id: "toggleDrive", label: "Drive / Stop", type: "toggle" }, { id: "toggleAuto", label: "Auto-Avoid", type: "toggle" }, { id: "steerLeft", label: "← Left", type: "action" }, { id: "steerRight", label: "Right →", type: "action" }, { id: "toggleLights", label: "Lights", type: "toggle" }, { id: "horn", label: "Horn", type: "pulse" }] };
     case "glove":
-      return {
-        label: "Tap Fingers to Test Gestures",
-        buttons: [
-          { id: "f0", label: "Thumb", type: "finger", idx: 0 },
-          { id: "f1", label: "Index (1)", type: "finger", idx: 1 },
-          { id: "f2", label: "Middle (2)", type: "finger", idx: 2 },
-          { id: "f3", label: "Ring (3)", type: "finger", idx: 3 },
-          { id: "f4", label: "Pinky (4)", type: "finger", idx: 4 },
-          { id: "palm", label: "Open Palm", type: "preset" },
-          { id: "fist", label: "Fist", type: "preset" },
-        ],
-      };
+      return { label: "Tap Fingers to Test Gestures", buttons: [{ id: "f0", label: "Thumb", type: "finger", idx: 0 }, { id: "f1", label: "Index (1)", type: "finger", idx: 1 }, { id: "f2", label: "Middle (2)", type: "finger", idx: 2 }, { id: "f3", label: "Ring (3)", type: "finger", idx: 3 }, { id: "f4", label: "Pinky (4)", type: "finger", idx: 4 }, { id: "palm", label: "Open Palm", type: "preset" }, { id: "fist", label: "Fist", type: "preset" }] };
     case "launcher":
-      return {
-        label: "Smart Launcher Controls (STEM Demo)",
-        buttons: [
-          { id: "aimUp", label: "Aim Up ↑", type: "action" },
-          { id: "aimDown", label: "Aim Down ↓", type: "action" },
-          { id: "toggleSafety", label: "Safety Lock", type: "toggle" },
-          { id: "fire", label: "Launch / Fire", type: "fire" },
-          { id: "reload", label: "Reload", type: "action" },
-        ],
-      };
+      return { label: "Smart Launcher (STEM Demo)", buttons: [{ id: "aimUp", label: "Aim Up ↑", type: "action" }, { id: "aimDown", label: "Aim Down ↓", type: "action" }, { id: "toggleSafety", label: "Safety Lock", type: "toggle" }, { id: "fire", label: "Launch / Fire", type: "fire" }, { id: "reload", label: "Reload", type: "action" }] };
     case "door":
-      return {
-        label: "Access Controls",
-        buttons: [
-          autoBtn,
-          { id: "scanCard", label: "Valid Entry", type: "action" },
-          { id: "scanBad", label: "Wrong Card / Intruder", type: "action" },
-        ],
-      };
+      return { label: "Access Controls", buttons: [autoBtn, { id: "scanCard", label: "Valid Entry", type: "action" }, { id: "scanBad", label: "Wrong Card", type: "action" }] };
     case "solar":
-      return {
-        label: "Environment Controls",
-        buttons: [
-          { id: "dayNight", label: "Day / Night", type: "toggle" },
-          { id: "autoTrack", label: "Sun Tracker", type: "toggle" },
-        ],
-      };
+      return { label: "Environment Controls", buttons: [{ id: "dayNight", label: "Day / Night", type: "toggle" }, { id: "autoTrack", label: "Sun Tracker", type: "toggle" }] };
     case "home":
-      return {
-        label: "Smart Room Controls",
-        buttons: [
-          autoBtn,
-          { id: "toggleLights", label: "Room Light", type: "toggle" },
-          { id: "toggleDrive", label: "Fan ON/OFF", type: "toggle" },
-          { id: "horn", label: "Clap Trigger!", type: "action" },
-        ],
-      };
+      return { label: "Smart Room Controls", buttons: [autoBtn, { id: "toggleLights", label: "Room Light", type: "toggle" }, { id: "toggleDrive", label: "Fan ON/OFF", type: "toggle" }] };
     case "drone":
       return { label: "Motor / Fan Controls", buttons: [{ id: "toggleDrive", label: "Power ON/OFF", type: "toggle" }] };
-    case "arm":
-      return { label: "Robotic Arm Controls", buttons: [autoBtn, { id: "armPick", label: "Pick & Place", type: "action" }] };
-    case "traffic":
-      return { label: "Crossing / Signal Controls", buttons: [autoBtn, { id: "horn", label: "Send Train/Car", type: "action" }] };
     default:
-      return {
-        label: "Interactive Live Demo",
-        buttons: [autoBtn, { id: "walkPerson", label: "Trigger Event", type: "action" }],
-      };
+      return { label: "Live Storyboard Controls", buttons: [autoBtn, { id: "walkPerson", label: "Replay Action", type: "action" }] };
   }
 }
 
@@ -134,44 +69,35 @@ export function createInitialStageState(scene) {
     scene,
     t: 0,
     autoDemo: true,
-    // Shared event/demo progress (0..1 cycle)
-    demoPhase: 0,
-    // Dustbin
-    personX: 0.08, // 0..1 normalized across scene
-    lidAngle: 0,   // 0..1.25 rad
+    demoPhase: 0.12,
+    personX: 0.22,
+    lidAngle: 0,
     lidManual: false,
     lidTargetOpen: false,
     trashDropY: -1,
-    binFill: 0.35,
-    // Car
+    binFill: 0.28,
     driving: true,
     autoAvoid: true,
-    lightsOn: true,
+    lightsOn: false,
+    voiceBurst: 0,
     hornTimer: 0,
     carY: 0,
     carTargetY: 0,
     roadOffset: 0,
     obstacleX: 340,
-    // Glove
     fingers: [0, 1, 0, 0, 0],
     fingerAnim: [0, 1, 0, 0, 0],
-    // Launcher
     aimAngle: 32,
     safetyLocked: false,
     ammo: 6,
     hits: 0,
     projectiles: [],
-    // Door
     doorOpen: 0,
     doorTarget: 0,
-    doorMsg: "SCANNING — Tap Valid Entry",
+    doorMsg: "READY — Waiting for Card",
     doorOk: true,
-    // Solar
     autoTrack: true,
     nightMode: false,
-    // Arm
-    armPhase: 0,
-    // Traffic
     trainX: -90,
   };
 }
@@ -179,85 +105,248 @@ export function createInitialStageState(scene) {
 export function describeGloveGesture(fingers = [0, 0, 0, 0, 0]) {
   const key = fingers.map((f) => (f ? "1" : "0")).join("");
   const map = {
-    "00000": { name: "OPEN PALM", action: "HELLO / ALL CLEAR", color: "#10b981" },
-    "11111": { name: "CLOSED FIST", action: "STOP / EMERGENCY BRAKE", color: "#f43f5e" },
-    "01000": { name: "1 FINGER (INDEX)", action: "LIGHT / FAN ON", color: "#3b82f6" },
-    "01100": { name: "2 FINGERS (PEACE)", action: "PUMP / MODE 2 ON", color: "#8b5cf6" },
-    "01110": { name: "3 FINGERS", action: "SPEED MEDIUM", color: "#f59e0b" },
-    "01111": { name: "4 FINGERS", action: "NEED WATER / HELP", color: "#06b6d4" },
-    "10000": { name: "THUMBS UP", action: "YES / OK CONFIRMED", color: "#10b981" },
-    "10001": { name: "CALL SIGN", action: "SEND ALERT / SMS", color: "#ef4444" },
-    "00001": { name: "PINKY UP", action: "LOW BATTERY ALERT", color: "#f59e0b" },
+    "00000": { name: "OPEN PALM", action: "HELLO / ALL CLEAR", color: "#059669" },
+    "11111": { name: "CLOSED FIST", action: "STOP / EMERGENCY BRAKE", color: "#e11d48" },
+    "01000": { name: "1 FINGER (INDEX)", action: "LIGHT / FAN ON", color: "#2563eb" },
+    "01100": { name: "2 FINGERS (PEACE)", action: "PUMP / MODE 2 ON", color: "#7c3aed" },
+    "01110": { name: "3 FINGERS", action: "SPEED MEDIUM", color: "#d97706" },
+    "01111": { name: "4 FINGERS", action: "NEED WATER / HELP", color: "#0284c7" },
+    "10000": { name: "THUMBS UP", action: "YES / OK CONFIRMED", color: "#059669" },
+    "10001": { name: "CALL SIGN", action: "SEND ALERT / SMS", color: "#e11d48" },
+    "00001": { name: "PINKY UP", action: "LOW BATTERY ALERT", color: "#d97706" },
   };
   if (map[key]) return map[key];
-  const bentCount = fingers.filter(Boolean).length;
-  return { name: `${bentCount} FINGER(S) BENT`, action: `CUSTOM CMD #${parseInt(key, 2)}`, color: "#38bdf8" };
+  return { name: `${fingers.filter(Boolean).length} FINGER(S) BENT`, action: `CUSTOM CMD #${parseInt(key, 2)}`, color: "#2563eb" };
 }
 
 function rrect(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
   ctx.closePath();
 }
 
-/** Draws a crisp animated walking person silhouette! */
-function drawPerson(ctx, x, footY, walkCycle, armRaise = 0, holdingTrash = false) {
-  const bob = Math.abs(Math.sin(walkCycle)) * 3;
-  const legSwing = Math.sin(walkCycle) * 8;
+/** Rounded illustrated callout badge pill (like "Motion Detected!" / "Dustbin Opening...") */
+function drawBadgePill(ctx, x, y, text, bg = "#2563eb", fg = "#ffffff", dotColor = null) {
+  ctx.font = "800 11px system-ui, sans-serif";
+  const tw = ctx.measureText(text).width;
+  const padX = dotColor ? 22 : 12;
+  const bw = tw + padX + 12;
+  const bh = 25;
+  ctx.save();
+  ctx.shadowColor = "rgba(15,23,42,0.16)";
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 2;
+  rrect(ctx, x, y, bw, bh, 12.5);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = "rgba(255,255,255,0.65)";
+  ctx.lineWidth = 1.4;
+  rrect(ctx, x, y, bw, bh, 12.5);
+  ctx.stroke();
+
+  if (dotColor) {
+    ctx.beginPath();
+    ctx.arc(x + 13, y + bh / 2, 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = dotColor;
+    ctx.fill();
+    ctx.fillStyle = bg;
+    ctx.font = "900 9px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("✓", x + 13, y + bh / 2 + 3.2);
+    ctx.textAlign = "left";
+  }
+  ctx.fillStyle = fg;
+  ctx.font = "800 11px system-ui, sans-serif";
+  ctx.fillText(text, x + padX, y + 16.5);
+  return bw;
+}
+
+/** Bright clean daylight courtyard/room backdrop with wall, sky strip, tiles & potted plant! */
+function drawDaylightBackdrop(ctx, w, h, nightMode = false) {
+  const floorY = h - 42;
+  // Sky / upper window
+  const sky = ctx.createLinearGradient(0, 0, 0, 44);
+  if (nightMode) {
+    sky.addColorStop(0, "#0f172a");
+    sky.addColorStop(1, "#1e293b");
+  } else {
+    sky.addColorStop(0, "#bae6fd");
+    sky.addColorStop(1, "#e0f2fe");
+  }
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, 46);
+
+  // Soft trees/bushes behind wall
+  ctx.fillStyle = nightMode ? "#1e3a2f" : "#bbf7d0";
+  for (let x = 20; x < w; x += 95) {
+    ctx.beginPath();
+    ctx.arc(x, 46, 26, Math.PI, 0);
+    ctx.fill();
+  }
+
+  // Clean cream wall
+  const wall = ctx.createLinearGradient(0, 46, 0, floorY);
+  if (nightMode) {
+    wall.addColorStop(0, "#1e293b");
+    wall.addColorStop(1, "#334155");
+  } else {
+    wall.addColorStop(0, "#fefce8");
+    wall.addColorStop(1, "#fef3c7");
+  }
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, 46, w, floorY - 46);
+  ctx.fillStyle = nightMode ? "#475569" : "#d6d3d1";
+  ctx.fillRect(0, 46, w, 3);
+
+  // Floor tiles
+  ctx.fillStyle = nightMode ? "#0f172a" : "#e7e5e4";
+  ctx.fillRect(0, floorY, w, 42);
+  ctx.strokeStyle = nightMode ? "rgba(148,163,184,0.16)" : "rgba(120,113,108,0.22)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, floorY); ctx.lineTo(w, floorY);
+  for (let tx = 0; tx < w; tx += 52) {
+    ctx.moveTo(tx, floorY); ctx.lineTo(tx - 16, h);
+  }
+  ctx.stroke();
+
+  // Friendly potted plant on far left for warm illustrated feel
+  const px = 28;
+  ctx.fillStyle = "#16a34a";
+  [[-12, -26, -0.5], [10, -28, 0.45], [-5, -36, -0.15], [6, -34, 0.2]].forEach(([ox, oy, ang]) => {
+    ctx.save();
+    ctx.translate(px + ox, floorY - 22 + oy);
+    ctx.rotate(ang);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 12, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  });
+  ctx.fillStyle = "#c2410c";
+  ctx.beginPath();
+  ctx.moveTo(px - 15, floorY - 28);
+  ctx.lineTo(px + 15, floorY - 28);
+  ctx.lineTo(px + 11, floorY - 2);
+  ctx.lineTo(px - 11, floorY - 2);
+  ctx.closePath();
+  ctx.fill();
+  rrect(ctx, px - 17, floorY - 32, 34, 6, 3);
+  ctx.fillStyle = "#ea580c";
+  ctx.fill();
+
+  return floorY;
+}
+
+/** Friendly illustrated walking student character (white shirt, backpack, navy pants, sneakers!) */
+function drawStudent(ctx, x, footY, walkPhase = 0, armRaise = 0, holdingItem = null) {
+  const bob = Math.abs(Math.sin(walkPhase)) * 3;
+  const swing = Math.sin(walkPhase) * 10;
+
+  // Ground shadow
+  ctx.fillStyle = "rgba(15,23,42,0.14)";
+  ctx.beginPath();
+  ctx.ellipse(x, footY, 22, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.save();
   ctx.translate(x, footY - bob);
 
-  // Legs
-  ctx.strokeStyle = "#cbd5e1";
-  ctx.lineWidth = 6;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(-4, -36); ctx.lineTo(-4 + legSwing, -2);
-  ctx.moveTo(4, -36); ctx.lineTo(4 - legSwing, -2);
+  // Backpack (behind back)
+  rrect(ctx, -23, -82, 16, 34, 6);
+  ctx.fillStyle = "#1e3a8a";
+  ctx.fill();
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 1.6;
   ctx.stroke();
 
-  // Torso
-  rrect(ctx, -13, -72, 26, 40, 8);
-  ctx.fillStyle = "#3b82f6";
-  ctx.fill();
-  ctx.strokeStyle = "#bfdbfe";
-  ctx.lineWidth = 1.2;
+  // Back leg
+  ctx.save();
+  ctx.strokeStyle = "#1e40af";
+  ctx.lineWidth = 10;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(-2, -44); ctx.lineTo(-4 - swing, -8);
   ctx.stroke();
+  // Sneaker
+  rrect(ctx, -10 - swing, -10, 18, 9, 4);
+  ctx.fillStyle = "#f8fafc";
+  ctx.fill();
+  ctx.strokeStyle = "#1e293b";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+
+  // Front leg
+  ctx.save();
+  ctx.strokeStyle = "#1d4ed8";
+  ctx.lineWidth = 10;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(4, -44); ctx.lineTo(4 + swing, -8);
+  ctx.stroke();
+  rrect(ctx, -2 + swing, -10, 19, 9, 4);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.strokeStyle = "#0f172a";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.restore();
+
+  // White school shirt torso
+  rrect(ctx, -13, -86, 26, 46, 8);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.strokeStyle = "#1e293b";
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  // Backpack strap
+  ctx.strokeStyle = "#1e3a8a";
+  ctx.lineWidth = 3.2;
+  ctx.beginPath(); ctx.moveTo(-7, -84); ctx.lineTo(-3, -58); ctx.stroke();
 
   // Head
   ctx.beginPath();
-  ctx.arc(0, -86, 12, 0, Math.PI * 2);
+  ctx.arc(0, -102, 14, 0, Math.PI * 2);
   ctx.fillStyle = "#fde68a";
   ctx.fill();
-  // Hair cap
-  ctx.beginPath();
-  ctx.arc(0, -89, 12, Math.PI, 0);
-  ctx.fillStyle = "#1e293b";
-  ctx.fill();
-
-  // Reaching arm
-  ctx.strokeStyle = "#fde68a";
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(9, -62);
-  const hx = 28 + armRaise * 18;
-  const hy = -54 - armRaise * 22;
-  ctx.lineTo(hx, hy);
+  ctx.strokeStyle = "#1e293b";
+  ctx.lineWidth = 1.8;
   ctx.stroke();
 
-  // Crumpled paper / trash ball in hand
-  if (holdingTrash) {
-    ctx.beginPath();
-    ctx.arc(hx + 5, hy - 2, 7, 0, Math.PI * 2);
-    ctx.fillStyle = "#f1f5f9";
-    ctx.fill();
-    ctx.strokeStyle = "#64748b";
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
+  // Hair
+  ctx.beginPath();
+  ctx.arc(-1, -106, 14.5, Math.PI * 0.92, Math.PI * 2.08);
+  ctx.fillStyle = "#1e293b";
+  ctx.fill();
+  // Eye + smile
+  ctx.fillStyle = "#0f172a";
+  ctx.beginPath(); ctx.arc(6, -103, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "#92400e";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(5, -97, 4, 0.2, Math.PI * 0.78); ctx.stroke();
+
+  // Reaching arm
+  const hx = 24 + armRaise * 22;
+  const hy = -58 - armRaise * 16;
+  ctx.strokeStyle = "#fde68a";
+  ctx.lineWidth = 6.5;
+  ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(8, -74); ctx.lineTo(hx, hy); ctx.stroke();
+  // Sleeve
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 9;
+  ctx.beginPath(); ctx.moveTo(8, -76); ctx.lineTo(14 + armRaise * 6, -69 - armRaise * 4); ctx.stroke();
+
+  if (holdingItem === "trash") {
+    ctx.beginPath(); ctx.arc(hx + 6, hy - 1, 7.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#f8fafc"; ctx.fill(); ctx.strokeStyle = "#475569"; ctx.lineWidth = 1.4; ctx.stroke();
   }
   ctx.restore();
 }
@@ -268,8 +357,8 @@ export function drawSimStage(canvas, st, sim, sensorVal, secondaryOk, bp) {
   if (!ctx) return;
 
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = Math.max(280, canvas.clientWidth || 420);
-  const h = 250;
+  const w = Math.max(300, canvas.clientWidth || 420);
+  const h = 270;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
@@ -282,23 +371,11 @@ export function drawSimStage(canvas, st, sim, sensorVal, secondaryOk, bp) {
   const active = triggered || !secondaryOk;
 
   st.t += 0.045;
-  if (st.autoDemo) st.demoPhase = (st.demoPhase + 0.0045) % 1;
-
-  // Sleek dark stage background
-  const bg = ctx.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, "#0b1220");
-  bg.addColorStop(1, "#16243d");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
-
-  // Blueprint grid
-  ctx.strokeStyle = "rgba(148,163,184,0.08)";
-  ctx.lineWidth = 1;
-  for (let gx = 0; gx < w; gx += 28) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke(); }
-  for (let gy = 0; gy < h; gy += 28) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke(); }
+  if (st.autoDemo) st.demoPhase = (st.demoPhase + 0.004) % 1;
 
   const scene = st.scene;
-  if (scene === "dustbin") drawDustbinScene(ctx, w, h, st, norm, active, sensorVal);
+  if (scene === "dustbin") drawDustbinScene(ctx, w, h, st, norm, active);
+  else if (scene === "voice-lamp") drawVoiceLampScene(ctx, w, h, st, norm, active);
   else if (scene === "car") drawCarScene(ctx, w, h, st, norm, active, secondaryOk, sensorVal, sim);
   else if (scene === "glove") drawGloveScene(ctx, w, h, st);
   else if (scene === "launcher") drawLauncherScene(ctx, w, h, st, norm);
@@ -312,598 +389,487 @@ export function drawSimStage(canvas, st, sim, sensorVal, secondaryOk, bp) {
   else if (scene === "parking") drawParkingScene(ctx, w, h, st, active);
   else if (scene === "radar") drawRadarScene(ctx, w, h, st, norm, active, sensorVal);
   else if (scene === "arm") drawArmScene(ctx, w, h, st);
-  else if (scene === "home") drawHomeScene(ctx, w, h, st, active);
+  else if (scene === "home") drawVoiceLampScene(ctx, w, h, st, norm, active, true);
   else if (scene === "water-tank") drawWaterTankScene(ctx, w, h, st, norm, active, sensorVal);
   else drawUniversalScene(ctx, w, h, st, norm, active, sensorVal, sim, bp);
-
-  // Top-left live indicator pill
-  rrect(ctx, 10, 10, 134, 22, 11);
-  ctx.fillStyle = "rgba(15,23,42,0.82)";
-  ctx.fill();
-  ctx.strokeStyle = active ? "#f43f5e" : "#10b981";
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(22, 21, 4, 0, Math.PI * 2);
-  ctx.fillStyle = active ? "#f43f5e" : "#10b981";
-  ctx.fill();
-  ctx.fillStyle = "#f8fafc";
-  ctx.font = "700 9.5px system-ui, sans-serif";
-  ctx.fillText(`${scene.toUpperCase()} · ${st.autoDemo ? "AUTO" : "LIVE"}`, 32, 24.5);
 }
 
-/** 1. STORYBOARDED TOUCHLESS SMART DUSTBIN SCENE! */
-function drawDustbinScene(ctx, w, h, st, norm, active, sensorVal) {
-  const floorY = h - 34;
-  // Room floor
-  ctx.fillStyle = "#1e293b";
-  ctx.fillRect(0, floorY, w, 34);
-  ctx.fillStyle = "#334155";
-  ctx.fillRect(0, floorY, w, 3);
-
-  const binX = w * 0.68;
-  const binW = 94;
-  const binH = 118;
+/** 1. BRIGHT ILLUSTRATED TOUCHLESS SMART DUSTBIN (Matches student storyboard!) */
+function drawDustbinScene(ctx, w, h, st, norm, active) {
+  const floorY = drawDaylightBackdrop(ctx, w, h, false);
+  const binX = w * 0.65;
+  const binW = 78, binH = 98;
   const binTop = floorY - binH;
 
-  // Auto-Demo timeline (0..1): approach -> sense & open -> drop trash -> walk away -> close
-  let phaseLabel = "Waiting for person…";
-  let armRaise = 0;
-  let holdingTrash = false;
+  let badgeText = "Motion Detected!";
+  let badgeBg = "#2563eb";
+  let sideText = "Dustbin Opening…";
+  let sideBg = "#16a34a";
+  let armRaise = 0.08;
+  let hold = "trash";
   let wantOpen = st.lidManual ? st.lidTargetOpen : active;
-  let distCm = Math.round(8 + norm * 90);
-  let walkCycle = 0;
+  let walk = 0;
 
   if (st.autoDemo) {
     const p = st.demoPhase;
-    if (p < 0.28) {
-      // Person walks toward bin
-      const k = p / 0.28;
-      st.personX = 0.08 + k * 0.34;
-      walkCycle = st.t * 5;
-      holdingTrash = true;
-      phaseLabel = "1. Person approaching dustbin with trash…";
-      distCm = Math.round(95 - k * 78);
-      wantOpen = false;
-    } else if (p < 0.42) {
-      // Sensed! Ultrasonic bounces, servo opens lid
-      st.personX = 0.42;
-      armRaise = (p - 0.28) / 0.14;
-      holdingTrash = true;
+    if (p < 0.30) {
+      const k = p / 0.30;
+      st.personX = 0.16 + k * 0.25;
+      walk = st.t * 4.5;
+      badgeText = "Motion Detected!";
+      badgeBg = "#2563eb";
+      sideText = "Person Detected";
+      sideBg = "#ef4444";
+      wantOpen = k > 0.65;
+    } else if (p < 0.56) {
+      st.personX = 0.41;
+      armRaise = Math.min(1, (p - 0.30) / 0.12);
       wantOpen = true;
-      distCm = 14;
-      phaseLabel = "2. HC-SR04 Sensed (14 cm)! Servo opening lid…";
-    } else if (p < 0.62) {
-      // Trash drops inside bin
-      st.personX = 0.42;
-      armRaise = 1;
-      wantOpen = true;
-      distCm = 12;
-      const k = (p - 0.42) / 0.20;
-      st.trashDropY = binTop - 28 + k * (binH * (1 - st.binFill) + 18);
-      holdingTrash = false;
-      phaseLabel = "3. Dropping trash inside (Touchless — 0 germs!)";
-      if (k > 0.92 && st.binFill < 0.85) st.binFill += 0.004;
-    } else if (p < 0.78) {
-      // Person walks back
-      const k = (p - 0.62) / 0.16;
-      st.personX = 0.42 - k * 0.30;
-      walkCycle = st.t * 5;
-      wantOpen = false;
+      badgeText = "Dustbin Opened!";
+      badgeBg = "#16a34a";
+      sideText = "Dropping Trash ✓";
+      sideBg = "#059669";
+      const k = (p - 0.38) / 0.18;
+      if (k > 0) {
+        hold = null;
+        st.trashDropY = binTop - 26 + k * 66;
+        if (k > 0.92 && st.binFill < 0.85) st.binFill += 0.004;
+      }
+    } else if (p < 0.80) {
+      const k = (p - 0.56) / 0.24;
+      st.personX = 0.41 - k * 0.22;
+      walk = st.t * 4.5;
+      hold = null;
+      wantOpen = k < 0.3;
       st.trashDropY = -1;
-      distCm = Math.round(18 + k * 75);
-      phaseLabel = "4. Person left — Auto-closing lid in 3s…";
+      badgeText = "Thank You!";
+      badgeBg = "#2563eb";
+      sideText = "Keep City Clean";
+      sideBg = "#16a34a";
     } else {
-      st.personX = 0.12;
+      st.personX = 0.19;
+      hold = null;
       wantOpen = false;
       st.trashDropY = -1;
-      distCm = 92;
-      phaseLabel = "5. Lid CLOSED cleanly · Waiting for next person";
+      badgeText = "Auto-Closed Safely";
+      badgeBg = "#0f766e";
+      sideText = "Waiting…";
+      sideBg = "#475569";
     }
   } else {
-    st.personX = 0.46 - norm * 0.34;
-    holdingTrash = true;
-    armRaise = wantOpen ? 0.9 : 0.15;
-    phaseLabel = wantOpen ? "LID OPEN — Sensor detected object!" : "LID CLOSED — Move slider closer!";
+    st.personX = 0.42 - norm * 0.24;
+    armRaise = wantOpen ? 0.9 : 0.1;
+    badgeText = wantOpen ? "Dustbin Opened!" : "Ready — Move Closer";
+    badgeBg = wantOpen ? "#16a34a" : "#2563eb";
+    sideText = wantOpen ? "Servo 100° OPEN" : "Servo CLOSED";
+    sideBg = wantOpen ? "#059669" : "#475569";
   }
 
-  // Smooth servo lid animation (0 rad closed -> -1.25 rad wide open)
   st.lidAngle += ((wantOpen ? -1.25 : 0) - st.lidAngle) * 0.16;
-  const servoDeg = Math.round(Math.abs(st.lidAngle) / 1.25 * 100);
 
-  // Person
-  const px = Math.max(36, st.personX * w);
-  drawPerson(ctx, px, floorY, walkCycle, armRaise, holdingTrash);
+  // Walking student character
+  const px = Math.max(66, st.personX * w);
+  drawStudent(ctx, px, floorY, walk, armRaise, hold);
 
-  // Ultrasonic sonar waves from HC-SR04 sensor on front of bin
+  // Ultrasonic blue waves
   const sx = binX - binW / 2;
-  const sy = binTop + 26;
-  const waveColor = wantOpen ? "#10b981" : "#38bdf8";
-  ctx.save();
+  const sy = binTop + 20;
   for (let i = 0; i < 3; i++) {
-    const r = ((st.t * 34 + i * 28) % 90) + 8;
+    const r = ((st.t * 28 + i * 20) % 62) + 8;
     ctx.beginPath();
     ctx.arc(sx, sy, r, Math.PI * 0.78, Math.PI * 1.22);
-    ctx.strokeStyle = waveColor;
-    ctx.globalAlpha = Math.max(0.15, 1 - r / 96);
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Distance line & pill between person & sensor
-  ctx.strokeStyle = wantOpen ? "rgba(16,185,129,0.55)" : "rgba(56,189,248,0.35)";
-  ctx.setLineDash([4, 4]);
-  ctx.beginPath();
-  ctx.moveTo(px + 22, sy);
-  ctx.lineTo(sx - 6, sy);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  const midD = (px + 22 + sx - 6) / 2;
-  rrect(ctx, midD - 28, sy - 22, 56, 17, 6);
-  ctx.fillStyle = wantOpen ? "#065f46" : "#0f172a";
-  ctx.fill();
-  ctx.fillStyle = wantOpen ? "#6ee7b7" : "#7dd3fc";
-  ctx.font = "700 9.5px ui-monospace, monospace";
-  ctx.textAlign = "center";
-  ctx.fillText(`${distCm} cm`, midD, sy - 10);
-  ctx.textAlign = "left";
-
-  // Falling trash paper ball
-  if (st.trashDropY > 0) {
-    ctx.beginPath();
-    ctx.arc(binX, st.trashDropY, 8, 0, Math.PI * 2);
-    ctx.fillStyle = "#f8fafc";
-    ctx.fill();
-    ctx.strokeStyle = "#475569";
-    ctx.stroke();
-  }
-
-  // Dustbin body
-  const left = binX - binW / 2;
-  rrect(ctx, left, binTop, binW, binH, 10);
-  const bGrad = ctx.createLinearGradient(left, binTop, left + binW, binTop);
-  bGrad.addColorStop(0, "#1e293b");
-  bGrad.addColorStop(0.5, "#334155");
-  bGrad.addColorStop(1, "#1e293b");
-  ctx.fillStyle = bGrad;
-  ctx.fill();
-  ctx.strokeStyle = wantOpen ? "#10b981" : "#64748b";
-  ctx.lineWidth = 2.2;
-  ctx.stroke();
-
-  // Internal fill-level indicator window
-  const winW = 14, winH = 68;
-  rrect(ctx, binX + 22, binTop + 34, winW, winH, 5);
-  ctx.fillStyle = "#0b1220";
-  ctx.fill();
-  const fillH = Math.min(1, st.binFill) * (winH - 4);
-  rrect(ctx, binX + 24, binTop + 34 + winH - 2 - fillH, winW - 4, fillH, 3);
-  ctx.fillStyle = st.binFill > 0.78 ? "#ef4444" : "#10b981";
-  ctx.fill();
-
-  // HC-SR04 Ultrasonic Eyes on front
-  rrect(ctx, left - 6, binTop + 14, 14, 24, 3);
-  ctx.fillStyle = "#0284c7";
-  ctx.fill();
-  ctx.fillStyle = "#e2e8f0";
-  ctx.beginPath(); ctx.arc(left - 2, binTop + 21, 3.5, 0, Math.PI * 2); ctx.arc(left - 2, binTop + 31, 3.5, 0, Math.PI * 2); ctx.fill();
-
-  // Status LED + Servo angle badge
-  ctx.beginPath();
-  ctx.arc(binX - 18, binTop + 24, 6, 0, Math.PI * 2);
-  ctx.fillStyle = wantOpen ? "#22c55e" : "#ef4444";
-  ctx.fill();
-  ctx.fillStyle = "#e2e8f0";
-  ctx.font = "700 9.5px ui-monospace, monospace";
-  ctx.fillText("BIN", binX - 8, binTop + 62);
-  ctx.fillStyle = "#7dd3fc";
-  ctx.fillText(`${Math.round(st.binFill * 100)}% FULL`, binX - 32, binTop + 82);
-
-  // Hinged Servo Lid (hinge on right edge so it opens toward the person cleanly!)
-  ctx.save();
-  ctx.translate(left + binW - 4, binTop + 2);
-  ctx.rotate(-st.lidAngle); // opens upward & right
-  rrect(ctx, -binW + 2, -14, binW + 8, 15, 6);
-  ctx.fillStyle = wantOpen ? "#10b981" : "#2563eb";
-  ctx.fill();
-  ctx.strokeStyle = "#e0f2fe";
-  ctx.lineWidth = 1.4;
-  ctx.stroke();
-  // Lid handle
-  rrect(ctx, -binW / 2 - 12, -20, 26, 6, 3);
-  ctx.fillStyle = "#cbd5e1";
-  ctx.fill();
-  ctx.restore();
-
-  // Servo hinge dot
-  ctx.beginPath();
-  ctx.arc(left + binW - 4, binTop + 2, 7, 0, Math.PI * 2);
-  ctx.fillStyle = "#0f172a";
-  ctx.fill();
-  ctx.strokeStyle = "#fbbf24";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  // Top-right Servo readout
-  rrect(ctx, w - 118, 10, 106, 22, 8);
-  ctx.fillStyle = "rgba(15,23,42,0.82)";
-  ctx.fill();
-  ctx.fillStyle = "#fbbf24";
-  ctx.font = "700 9.5px ui-monospace, monospace";
-  ctx.fillText(`SERVO: ${servoDeg}°`, w - 104, 24.5);
-
-  // Bottom story caption
-  ctx.fillStyle = "#e2e8f0";
-  ctx.font = "600 11px system-ui, sans-serif";
-  ctx.fillText(phaseLabel, 14, h - 11);
-}
-
-/** UNIVERSAL ANIMATED STORYBOARD SCENE (For ANY Custom Project Idea!) */
-function drawUniversalScene(ctx, w, h, st, norm, active, sensorVal, sim, bp) {
-  const floorY = h - 36;
-  ctx.fillStyle = "#1e293b";
-  ctx.fillRect(0, floorY, w, 36);
-
-  const spec = bp?.simSpec || {};
-  const actorName = spec.actorLabel || "Trigger / User";
-  const deviceName = spec.deviceLabel || String(bp?.title || "Smart Device").slice(0, 22);
-  const sensorName = spec.sensorName || sim?.sensorLabel || "Sensor";
-  const outputName = spec.outputName || sim?.outputs?.relayLabel || sim?.outputs?.buzzerLabel || sim?.outputs?.ledLabel || "Smart Output";
-
-  let k = norm;
-  if (st.autoDemo) {
-    k = (Math.sin(st.t * 0.9 - Math.PI / 2) + 1) / 2;
-  }
-  const triggered = k > 0.55 || active;
-
-  // 1) Animated approaching user/trigger on left
-  const px = 38 + k * (w * 0.24);
-  drawPerson(ctx, px, floorY, st.autoDemo ? st.t * 4 : 0, triggered ? 0.9 : 0.1, false);
-  ctx.fillStyle = "#93c5fd";
-  ctx.font = "700 9.5px system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(actorName.slice(0, 16), px, floorY + 16);
-
-  // 2) Sensor wave beam
-  const devX = w * 0.62;
-  const devY = floorY - 76;
-  const beamX = devX - 58;
-  for (let i = 0; i < 3; i++) {
-    const r = ((st.t * 30 + i * 24) % 72) + 8;
-    ctx.beginPath();
-    ctx.arc(beamX, devY, r, Math.PI * 0.78, Math.PI * 1.22);
-    ctx.strokeStyle = triggered ? "#10b981" : "#38bdf8";
-    ctx.globalAlpha = Math.max(0.15, 1 - r / 80);
-    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = wantOpen ? "#16a34a" : "#2563eb";
+    ctx.globalAlpha = Math.max(0.2, 1 - r / 68);
+    ctx.lineWidth = 3;
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
 
-  // 3) Smart device enclosure with animated MCU & output glow
-  rrect(ctx, devX - 60, floorY - 122, 160, 122, 14);
-  ctx.fillStyle = "#0f172a";
-  ctx.fill();
-  ctx.strokeStyle = triggered ? "#10b981" : "#3b82f6";
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-
-  // Status glow ring on top of device
-  if (triggered) {
-    const glow = ctx.createRadialGradient(devX + 20, floorY - 128, 4, devX + 20, floorY - 128, 46);
-    glow.addColorStop(0, "rgba(16,185,129,0.75)");
-    glow.addColorStop(1, "rgba(16,185,129,0)");
-    ctx.fillStyle = glow;
-    ctx.beginPath(); ctx.arc(devX + 20, floorY - 128, 46, 0, Math.PI * 2); ctx.fill();
+  // Dropped paper trash
+  if (st.trashDropY > 0) {
+    ctx.beginPath(); ctx.arc(binX - 8, st.trashDropY, 7, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.strokeStyle = "#475569"; ctx.lineWidth = 1.4; ctx.stroke();
   }
-  rrect(ctx, devX - 18, floorY - 134, 76, 16, 6);
-  ctx.fillStyle = triggered ? "#10b981" : "#334155";
+
+  // Green recycling dustbin body
+  const left = binX - binW / 2;
+  ctx.fillStyle = "rgba(15,23,42,0.14)";
+  ctx.beginPath(); ctx.ellipse(binX, floorY, binW * 0.56, 6, 0, 0, Math.PI * 2); ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(left, binTop + 10);
+  ctx.lineTo(left + binW, binTop + 10);
+  ctx.lineTo(left + binW - 7, floorY - 2);
+  ctx.lineTo(left + 7, floorY - 2);
+  ctx.closePath();
+  const bg = ctx.createLinearGradient(left, binTop, left + binW, binTop);
+  bg.addColorStop(0, "#15803d"); bg.addColorStop(0.5, "#22c55e"); bg.addColorStop(1, "#16a34a");
+  ctx.fillStyle = bg; ctx.fill();
+  ctx.strokeStyle = "#14532d"; ctx.lineWidth = 2; ctx.stroke();
+
+  // Recycle symbol
+  ctx.fillStyle = "#ffffff"; ctx.font = "900 26px system-ui, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText("♻", binX, binTop + 66); ctx.textAlign = "left";
+
+  // Dark sensor rim & glowing blue ultrasonic eye
+  rrect(ctx, left - 4, binTop, binW + 8, 22, 6);
+  ctx.fillStyle = "#1e293b"; ctx.fill();
+  rrect(ctx, binX - 10, binTop + 6, 20, 10, 3);
+  ctx.fillStyle = "#0f172a"; ctx.fill();
+  ctx.beginPath(); ctx.arc(binX, binTop + 11, 3.6, 0, Math.PI * 2);
+  ctx.fillStyle = wantOpen ? "#38bdf8" : "#60a5fa"; ctx.fill();
+
+  // Hinged black lid (flips open!)
+  ctx.save();
+  ctx.translate(left + binW - 2, binTop + 2);
+  ctx.rotate(-st.lidAngle);
+  rrect(ctx, -binW - 2, -13, binW + 6, 15, 6);
+  ctx.fillStyle = "#1e293b"; ctx.fill();
+  ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.restore();
+
+  // Yellow motion burst when lid opens
+  if (wantOpen) {
+    ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 3; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(binX + 44, binTop - 16); ctx.lineTo(binX + 54, binTop - 28);
+    ctx.moveTo(binX + 48, binTop - 4); ctx.lineTo(binX + 62, binTop - 6);
+    ctx.stroke();
+  }
+
+  // Top-left & side callout pills!
+  drawBadgePill(ctx, 12, 12, badgeText, badgeBg, "#ffffff", "#ffffff");
+  drawBadgePill(ctx, Math.max(w - 148, binX - 18), 96, sideText, sideBg, "#ffffff", "#ffffff");
+  ctx.fillStyle = "#334155";
+  ctx.font = "700 10.5px system-ui, sans-serif";
+  ctx.fillText(`Bin Fill: ${Math.round(st.binFill * 100)}% · Touchless Ultrasonic + Servo`, 12, h - 14);
+}
+
+/** 2. BRIGHT ILLUSTRATED VOICE / CLAP-ACTIVATED LAMP (Screenshot 1 project!) */
+function drawVoiceLampScene(ctx, w, h, st, norm, active, isHome = false) {
+  const clapNow = st.voiceBurst > 0;
+  if (st.voiceBurst > 0) st.voiceBurst -= 1;
+  const lampOn = st.autoDemo ? st.demoPhase > 0.36 && st.demoPhase < 0.86 : (st.lightsOn || clapNow || active);
+  const floorY = drawDaylightBackdrop(ctx, w, h, !lampOn);
+
+  const px = st.autoDemo ? (0.18 + Math.min(0.22, st.demoPhase * 0.45)) * w : w * 0.28;
+  drawStudent(ctx, px, floorY, st.autoDemo && st.demoPhase < 0.35 ? st.t * 4 : 0, lampOn ? 0.85 : 0.25, null);
+
+  // Sound / voice waves traveling from student to mic sensor
+  const lampX = w * 0.72;
+  for (let i = 0; i < 3; i++) {
+    const r = ((st.t * 36 + i * 24) % 86) + 10;
+    ctx.beginPath();
+    ctx.arc(px + 28, floorY - 94, r, -0.35, 0.35);
+    ctx.strokeStyle = lampOn ? "#f59e0b" : "#38bdf8";
+    ctx.globalAlpha = Math.max(0.2, 1 - r / 96);
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Floor / desk Smart Lamp
+  ctx.strokeStyle = "#334155"; ctx.lineWidth = 7; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(lampX, floorY - 4); ctx.lineTo(lampX, floorY - 120); ctx.stroke();
+  rrect(ctx, lampX - 24, floorY - 12, 48, 12, 5);
+  ctx.fillStyle = "#475569"; ctx.fill();
+
+  // Warm bulb glow when ON!
+  if (lampOn) {
+    const g = ctx.createRadialGradient(lampX, floorY - 124, 6, lampX, floorY - 124, 88);
+    g.addColorStop(0, "rgba(253,224,71,0.92)");
+    g.addColorStop(0.5, "rgba(253,224,71,0.35)");
+    g.addColorStop(1, "rgba(253,224,71,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(lampX, floorY - 124, 88, 0, Math.PI * 2); ctx.fill();
+  }
+  // Lamp shade & bulb
+  ctx.beginPath();
+  ctx.moveTo(lampX - 28, floorY - 114);
+  ctx.lineTo(lampX - 18, floorY - 146);
+  ctx.lineTo(lampX + 18, floorY - 146);
+  ctx.lineTo(lampX + 28, floorY - 114);
+  ctx.closePath();
+  ctx.fillStyle = lampOn ? "#facc15" : "#94a3b8";
   ctx.fill();
+  ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 2; ctx.stroke();
 
-  ctx.fillStyle = "#f8fafc";
-  ctx.font = "800 11.5px system-ui, sans-serif";
-  ctx.fillText(deviceName.slice(0, 20), devX + 20, floorY - 92);
+  // Mic sensor module on lamp pole
+  rrect(ctx, lampX - 22, floorY - 76, 44, 24, 6);
+  ctx.fillStyle = "#0f766e"; ctx.fill();
+  ctx.fillStyle = "#ffffff"; ctx.font = "700 8.5px ui-monospace,monospace"; ctx.textAlign = "center";
+  ctx.fillText("MIC", lampX, floorY - 61); ctx.textAlign = "left";
 
-  ctx.fillStyle = "#7dd3fc";
-  ctx.font = "600 9.5px ui-monospace, monospace";
-  ctx.fillText(`IN: ${sensorName.slice(0, 18)}`, devX + 20, floorY - 68);
-  ctx.fillStyle = triggered ? "#6ee7b7" : "#94a3b8";
-  ctx.fillText(`OUT: ${triggered ? "ACTIVE ON" : "STANDBY"}`, devX + 20, floorY - 46);
+  // Fan if general smart home
+  if (isHome) {
+    ctx.save(); ctx.translate(w * 0.56, 62); ctx.rotate(st.driving || lampOn ? st.t * 6 : 0);
+    [0, 2.09, 4.18].forEach((a) => { ctx.save(); ctx.rotate(a); rrect(ctx, -4, -24, 8, 24, 4); ctx.fillStyle = "#38bdf8"; ctx.fill(); ctx.restore(); });
+    ctx.restore();
+  }
 
-  // Live level bar inside device
-  rrect(ctx, devX - 42, floorY - 30, 124, 12, 6);
-  ctx.fillStyle = "#1e293b";
-  ctx.fill();
-  rrect(ctx, devX - 40, floorY - 28, Math.max(8, 120 * k), 8, 4);
-  ctx.fillStyle = triggered ? "#10b981" : "#38bdf8";
-  ctx.fill();
+  drawBadgePill(ctx, 12, 12, lampOn ? "Voice / Clap Detected!" : "Listening for Sound…", lampOn ? "#16a34a" : "#2563eb", "#ffffff", "#ffffff");
+  drawBadgePill(ctx, lampX - 58, floorY - 188, lampOn ? "Lamp ON!" : "Lamp OFF", lampOn ? "#d97706" : "#475569", "#ffffff");
+  ctx.fillStyle = lampOn ? "#334155" : "#e2e8f0";
+  ctx.font = "700 10.5px system-ui, sans-serif";
+  ctx.fillText(lampOn ? "Relay triggered by sound — Lamp glowing bright!" : "Say something or tap 'Clap / Speak!' to turn lamp ON", 12, h - 14);
+}
 
+/** UNIVERSAL ILLUSTRATED STORYBOARD (Student + Sensor Waves + Smart Project Box for ANY idea!) */
+function drawUniversalScene(ctx, w, h, st, norm, active, sensorVal, sim, bp) {
+  const floorY = drawDaylightBackdrop(ctx, w, h, false);
+  const spec = bp?.simSpec || {};
+  const deviceName = spec.deviceLabel || String(bp?.title || "Smart Project").slice(0, 20);
+  const sensorName = spec.sensorName || sim?.sensorLabel || "Sensor";
+  const outputName = spec.outputName || sim?.outputs?.relayLabel || sim?.outputs?.buzzerLabel || sim?.outputs?.ledLabel || "Output";
+
+  const k = st.autoDemo ? (Math.sin(st.t * 0.9 - Math.PI / 2) + 1) / 2 : norm;
+  const on = k > 0.52 || active;
+  const px = Math.max(66, (0.16 + k * 0.25) * w);
+  drawStudent(ctx, px, floorY, st.autoDemo ? st.t * 4.2 : 0, on ? 0.9 : 0.15, null);
+
+  // Sensor wave
+  const devX = w * 0.69;
+  for (let i = 0; i < 3; i++) {
+    const r = ((st.t * 30 + i * 20) % 68) + 8;
+    ctx.beginPath(); ctx.arc(devX - 58, floorY - 68, r, Math.PI * 0.78, Math.PI * 1.22);
+    ctx.strokeStyle = on ? "#16a34a" : "#2563eb";
+    ctx.globalAlpha = Math.max(0.2, 1 - r / 76);
+    ctx.lineWidth = 3; ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Smart project enclosure
+  rrect(ctx, devX - 58, floorY - 106, 128, 104, 14);
+  ctx.fillStyle = "#ffffff"; ctx.fill();
+  ctx.strokeStyle = on ? "#16a34a" : "#2563eb"; ctx.lineWidth = 3; ctx.stroke();
+  rrect(ctx, devX - 58, floorY - 106, 128, 24, 12);
+  ctx.fillStyle = on ? "#16a34a" : "#2563eb"; ctx.fill();
+  ctx.fillStyle = "#ffffff"; ctx.font = "800 9.5px system-ui, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText(deviceName.slice(0, 17), devX + 6, floorY - 90);
+  ctx.fillStyle = "#0f172a"; ctx.font = "700 9.5px ui-monospace,monospace";
+  ctx.fillText(sensorName.slice(0, 16), devX + 6, floorY - 60);
+  ctx.fillStyle = on ? "#059669" : "#64748b";
+  ctx.fillText(on ? `${outputName.slice(0, 12)} ON` : "MONITORING", devX + 6, floorY - 40);
+  // Progress bar
+  rrect(ctx, devX - 42, floorY - 26, 96, 10, 5);
+  ctx.fillStyle = "#e2e8f0"; ctx.fill();
+  rrect(ctx, devX - 40, floorY - 24, Math.max(8, 92 * k), 6, 3);
+  ctx.fillStyle = on ? "#16a34a" : "#2563eb"; ctx.fill();
   ctx.textAlign = "left";
-  ctx.fillStyle = "#e2e8f0";
-  ctx.font = "600 11px system-ui, sans-serif";
-  const statusLine = triggered
-    ? (spec.activeText || `ACTIVE: ${sensorName} triggered → ${outputName} ON!`)
-    : (spec.idleText || `MONITORING: Waiting for ${actorName}… (${sensorVal}${sim?.unit || ""})`);
-  ctx.fillText(statusLine.slice(0, 62), 14, h - 11);
+
+  drawBadgePill(ctx, 12, 12, on ? `${outputName.slice(0, 16)} Active!` : "Sensor Monitoring…", on ? "#16a34a" : "#2563eb", "#ffffff", "#ffffff");
+  ctx.fillStyle = "#334155";
+  ctx.font = "700 10.5px system-ui, sans-serif";
+  ctx.fillText(on ? (spec.activeText || `${sensorName} triggered → ${outputName} ON!`).slice(0, 58) : `Waiting for trigger… (${sensorVal}${sim?.unit || ""})`, 12, h - 14);
 }
 
 function drawCarScene(ctx, w, h, st, norm, active, secondaryOk, sensorVal, sim) {
-  const roadTop = 44, roadH = h - 76;
-  ctx.fillStyle = "#1e293b"; ctx.fillRect(0, roadTop, w, roadH);
-  ctx.fillStyle = "#334155"; ctx.fillRect(0, roadTop, w, 4); ctx.fillRect(0, roadTop + roadH - 4, w, 4);
-  const speed = st.driving && secondaryOk ? (2.2 + norm * 4.2) : 0;
+  const floorY = drawDaylightBackdrop(ctx, w, h, false);
+  const roadTop = 76, roadH = floorY - 76;
+  ctx.fillStyle = "#334155"; ctx.fillRect(0, roadTop, w, roadH);
+  const speed = st.driving && secondaryOk ? (2.2 + norm * 4) : 0;
   st.roadOffset = (st.roadOffset + speed) % 52;
-  ctx.strokeStyle = "rgba(248,250,252,0.35)"; ctx.lineWidth = 3; ctx.setLineDash([26, 26]); ctx.lineDashOffset = -st.roadOffset;
-  ctx.beginPath(); ctx.moveTo(0, roadTop + roadH / 3); ctx.lineTo(w, roadTop + roadH / 3); ctx.moveTo(0, roadTop + (roadH * 2) / 3); ctx.lineTo(w, roadTop + (roadH * 2) / 3); ctx.stroke();
-  ctx.setLineDash([]);
+  ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 3; ctx.setLineDash([24, 24]); ctx.lineDashOffset = -st.roadOffset;
+  ctx.beginPath(); ctx.moveTo(0, roadTop + roadH / 2); ctx.lineTo(w, roadTop + roadH / 2); ctx.stroke(); ctx.setLineDash([]);
   if (st.driving && secondaryOk) { st.obstacleX -= speed * 0.75; if (st.obstacleX < -40) st.obstacleX = w + 30; }
-  const obsY = roadTop + roadH / 2;
   if (st.autoAvoid && st.obstacleX > 90 && st.obstacleX < 250 && Math.abs(st.carY) < 0.4) st.carTargetY = -1;
   else if (st.autoAvoid && (st.obstacleX < 55 || st.obstacleX > 270) && st.carTargetY !== 0) st.carTargetY = 0;
   st.carY += (st.carTargetY - st.carY) * 0.12;
-  rrect(ctx, st.obstacleX - 16, obsY - 18, 32, 36, 7); ctx.fillStyle = "#f97316"; ctx.fill(); ctx.strokeStyle = "#fff7ed"; ctx.lineWidth = 1.5; ctx.stroke();
-  ctx.fillStyle = "#fff"; ctx.font = "800 9px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillText("OBS", st.obstacleX, obsY + 3); ctx.textAlign = "left";
-  const cx = 104, cy = roadTop + roadH / 2 + st.carY * (roadH / 3.1);
-  const beamLen = 58 + (1 - Math.min(1, Math.abs(st.obstacleX - cx) / 260)) * 45;
-  ctx.save(); ctx.beginPath(); ctx.moveTo(cx + 38, cy); ctx.arc(cx + 38, cy, beamLen + 18, -0.34, 0.34); ctx.closePath();
-  ctx.fillStyle = active ? "rgba(244,63,94,0.22)" : "rgba(56,189,248,0.18)"; ctx.fill(); ctx.restore();
-  if (st.lightsOn) {
-    const beam = ctx.createLinearGradient(cx + 38, cy, cx + 160, cy);
-    beam.addColorStop(0, "rgba(253,224,71,0.45)"); beam.addColorStop(1, "rgba(253,224,71,0)");
-    ctx.fillStyle = beam; ctx.beginPath(); ctx.moveTo(cx + 36, cy - 16); ctx.lineTo(cx + 150, cy - 42); ctx.lineTo(cx + 150, cy + 42); ctx.lineTo(cx + 36, cy + 16); ctx.closePath(); ctx.fill();
-  }
-  ctx.fillStyle = "#020617";
-  [[-26, -24], [14, -24], [-26, 17], [14, 17]].forEach(([wx, wy]) => { rrect(ctx, cx + wx, cy + wy, 18, 7, 3); ctx.fill(); });
-  rrect(ctx, cx - 38, cy - 20, 76, 40, 12);
-  const bodyGrad = ctx.createLinearGradient(cx - 38, cy - 20, cx + 38, cy + 20);
-  bodyGrad.addColorStop(0, "#2563eb"); bodyGrad.addColorStop(1, "#06b6d4"); ctx.fillStyle = bodyGrad; ctx.fill();
-  ctx.strokeStyle = "#e0f2fe"; ctx.lineWidth = 1.6; ctx.stroke();
-  rrect(ctx, cx - 18, cy - 14, 34, 28, 7); ctx.fillStyle = "#0f172a"; ctx.fill();
-  rrect(ctx, cx - 12, cy - 10, 20, 20, 5); ctx.fillStyle = "#38bdf8"; ctx.fill();
-  if (st.hornTimer > 0) { st.hornTimer -= 1; ctx.strokeStyle = "rgba(250,204,21,0.85)"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(cx, cy, 42 + (20 - st.hornTimer) * 1.4, 0, Math.PI * 2); ctx.stroke(); }
-  ctx.fillStyle = "#e2e8f0"; ctx.font = "600 11px ui-monospace, monospace";
-  ctx.fillText(`Speed: ${Math.round(speed * 18)} km/h  |  Sensor: ${sensorVal}${sim.unit || ""}  |  Auto-Avoid: ${st.autoAvoid ? "ON" : "OFF"}`, 14, h - 10);
+  const obsY = roadTop + roadH * 0.72;
+  rrect(ctx, st.obstacleX - 15, obsY - 16, 30, 32, 6); ctx.fillStyle = "#f97316"; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.6; ctx.stroke();
+  const cx = 104, cy = roadTop + roadH * 0.65 + st.carY * (roadH * 0.34);
+  if (st.lightsOn) { const g = ctx.createLinearGradient(cx + 38, cy, cx + 150, cy); g.addColorStop(0, "rgba(253,224,71,0.5)"); g.addColorStop(1, "rgba(253,224,71,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(cx + 36, cy - 14); ctx.lineTo(cx + 145, cy - 36); ctx.lineTo(cx + 145, cy + 36); ctx.lineTo(cx + 36, cy + 14); ctx.closePath(); ctx.fill(); }
+  ctx.fillStyle = "#0f172a"; [[-24, -22], [14, -22], [-24, 15], [14, 15]].forEach(([wx, wy]) => { rrect(ctx, cx + wx, cy + wy, 18, 7, 3); ctx.fill(); });
+  rrect(ctx, cx - 38, cy - 18, 76, 36, 11); ctx.fillStyle = "#2563eb"; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.6; ctx.stroke();
+  rrect(ctx, cx - 16, cy - 12, 32, 24, 6); ctx.fillStyle = "#bae6fd"; ctx.fill();
+  if (st.hornTimer > 0) { st.hornTimer -= 1; ctx.strokeStyle = "#facc15"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, 42 + (20 - st.hornTimer) * 1.4, 0, Math.PI * 2); ctx.stroke(); }
+  drawBadgePill(ctx, 12, 12, st.autoAvoid ? "Auto-Avoid Active" : "Manual Drive", st.autoAvoid ? "#16a34a" : "#2563eb", "#ffffff", "#ffffff");
+  ctx.fillStyle = "#334155"; ctx.font = "700 10.5px system-ui, sans-serif";
+  ctx.fillText(`Speed: ${Math.round(speed * 18)} km/h  |  Sensor: ${sensorVal}${sim.unit || ""}`, 12, h - 14);
 }
 
 function drawGloveScene(ctx, w, h, st) {
-  const cx = w * 0.34, cy = h * 0.74;
-  const specs = [
-    { ox: -54, oy: -18, len: 46, angle: -0.68, thick: 16 },
-    { ox: -30, oy: -54, len: 62, angle: -0.14, thick: 14 },
-    { ox: -8, oy: -60, len: 70, angle: 0.0, thick: 14 },
-    { ox: 14, oy: -56, len: 62, angle: 0.14, thick: 14 },
-    { ox: 34, oy: -46, len: 48, angle: 0.28, thick: 12 },
-  ];
+  drawDaylightBackdrop(ctx, w, h, false);
+  const cx = w * 0.31, cy = h * 0.72;
+  const specs = [{ ox: -48, oy: -14, len: 42, angle: -0.68, thick: 15 }, { ox: -28, oy: -50, len: 58, angle: -0.14, thick: 13 }, { ox: -7, oy: -56, len: 64, angle: 0, thick: 13 }, { ox: 13, oy: -52, len: 58, angle: 0.14, thick: 13 }, { ox: 32, oy: -42, len: 44, angle: 0.28, thick: 11 }];
   specs.forEach((sp, i) => {
     st.fingerAnim[i] += (st.fingers[i] - st.fingerAnim[i]) * 0.2;
     const bend = st.fingerAnim[i];
     ctx.save(); ctx.translate(cx + sp.ox, cy + sp.oy); ctx.rotate(sp.angle);
     const curLen = sp.len * (1 - bend * 0.52);
     rrect(ctx, -sp.thick / 2, -curLen, sp.thick, curLen + 10, sp.thick / 2);
-    ctx.fillStyle = bend > 0.5 ? "#1d4ed8" : "#334155"; ctx.fill();
-    ctx.strokeStyle = bend > 0.5 ? "#60a5fa" : "#64748b"; ctx.lineWidth = 1.6; ctx.stroke();
-    ctx.strokeStyle = bend > 0.5 ? "#34d399" : "#fbbf24"; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(0, -curLen + 8); ctx.stroke();
-    ctx.restore();
+    ctx.fillStyle = bend > 0.5 ? "#2563eb" : "#fde68a"; ctx.fill();
+    ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.strokeStyle = bend > 0.5 ? "#22c55e" : "#f59e0b"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(0, -curLen + 8); ctx.stroke(); ctx.restore();
   });
-  rrect(ctx, cx - 44, cy - 58, 88, 74, 22); ctx.fillStyle = "#1e293b"; ctx.fill(); ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2; ctx.stroke();
-  rrect(ctx, cx - 22, cy - 30, 44, 30, 6); ctx.fillStyle = "#0f766e"; ctx.fill();
-  ctx.fillStyle = "#e0f2fe"; ctx.font = "700 8px ui-monospace, monospace"; ctx.textAlign = "center"; ctx.fillText("MCU", cx, cy - 12); ctx.textAlign = "left";
+  rrect(ctx, cx - 40, cy - 54, 80, 68, 20); ctx.fillStyle = "#1e293b"; ctx.fill(); ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2; ctx.stroke();
   const g = describeGloveGesture(st.fingers);
-  const rx = w * 0.56, rw = w - rx - 18;
-  rrect(ctx, rx, 48, rw, 152, 14); ctx.fillStyle = "#07131e"; ctx.fill(); ctx.strokeStyle = g.color; ctx.lineWidth = 2; ctx.stroke();
-  ctx.fillStyle = "#7dd3fc"; ctx.font = "700 10px ui-monospace, monospace"; ctx.fillText("DETECTED GESTURE", rx + 14, 74);
-  ctx.fillStyle = "#f8fafc"; ctx.font = "800 14.5px system-ui, sans-serif"; ctx.fillText(g.name, rx + 14, 104);
-  ctx.fillStyle = g.color; ctx.font = "700 12px ui-monospace, monospace"; ctx.fillText(g.action, rx + 14, 132);
-  ["T", "I", "M", "R", "P"].forEach((lbl, i) => {
-    const bx = rx + 14 + i * 26;
-    ctx.fillStyle = st.fingers[i] ? "#34d399" : "#334155"; rrect(ctx, bx, 152, 18, 22, 4); ctx.fill();
-    ctx.fillStyle = "#0f172a"; ctx.font = "800 10px ui-monospace, monospace"; ctx.fillText(lbl, bx + 5, 167);
-  });
+  drawBadgePill(ctx, 12, 12, g.name, g.color, "#ffffff", "#ffffff");
+  drawBadgePill(ctx, w * 0.52, 112, g.action, "#0f172a", "#ffffff");
 }
 
 function drawLauncherScene(ctx, w, h, st, norm) {
-  const groundY = h - 34;
-  ctx.fillStyle = "#1e293b"; ctx.fillRect(0, groundY, w, 34);
-  const tx = w - 66, ty = 84 + Math.sin(st.t * 0.9) * 28;
-  [28, 19, 10].forEach((r, i) => { ctx.beginPath(); ctx.arc(tx, ty, r, 0, Math.PI * 2); ctx.fillStyle = i % 2 === 0 ? "#ef4444" : "#f8fafc"; ctx.fill(); });
-  const bx = 78, by = groundY - 24;
-  rrect(ctx, bx - 30, groundY - 22, 60, 22, 6); ctx.fillStyle = "#334155"; ctx.fill();
+  const floorY = drawDaylightBackdrop(ctx, w, h, false);
+  const tx = w - 62, ty = 92 + Math.sin(st.t * 0.9) * 26;
+  [26, 17, 8].forEach((r, i) => { ctx.beginPath(); ctx.arc(tx, ty, r, 0, Math.PI * 2); ctx.fillStyle = i % 2 === 0 ? "#ef4444" : "#fff"; ctx.fill(); });
+  const bx = 76, by = floorY - 22;
   const rad = -(st.aimAngle * Math.PI) / 180;
   ctx.save(); ctx.translate(bx, by); ctx.rotate(rad);
-  if (!st.safetyLocked) { ctx.strokeStyle = "rgba(244,63,94,0.4)"; ctx.setLineDash([6, 6]); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(56, 0); ctx.lineTo(290, 0); ctx.stroke(); ctx.setLineDash([]); }
-  rrect(ctx, -10, -10, 72, 20, 6); ctx.fillStyle = "#2563eb"; ctx.fill(); ctx.strokeStyle = "#93c5fd"; ctx.lineWidth = 1.5; ctx.stroke();
-  rrect(ctx, 50, -7, 14, 14, 3); ctx.fillStyle = st.safetyLocked ? "#64748b" : "#f59e0b"; ctx.fill(); ctx.restore();
-  ctx.beginPath(); ctx.arc(bx, by, 14, 0, Math.PI * 2); ctx.fillStyle = "#0f172a"; ctx.fill(); ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2; ctx.stroke();
-  st.projectiles = st.projectiles.filter((p) => {
-    p.x += p.vx; p.y += p.vy; p.vy += 0.14;
-    if (Math.hypot(p.x - tx, p.y - ty) < 28) { st.hits += 1; return false; }
-    ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, Math.PI * 2); ctx.fillStyle = "#fbbf24"; ctx.fill();
-    return p.x < w + 20 && p.y < groundY;
-  });
-  ctx.fillStyle = "#e2e8f0"; ctx.font = "700 10.5px ui-monospace, monospace";
-  ctx.fillText(`AMMO:${st.ammo} | HITS:${st.hits}`, w - 138, 26);
-  ctx.fillText(`Angle: ${st.aimAngle}°  |  Power: ${Math.round(norm * 100)}%  |  Safety: ${st.safetyLocked ? "LOCKED" : "ARMED"}`, 14, h - 10);
+  rrect(ctx, -10, -10, 68, 20, 6); ctx.fillStyle = "#2563eb"; ctx.fill(); ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();
+  st.projectiles = st.projectiles.filter((p) => { p.x += p.vx; p.y += p.vy; p.vy += 0.14; if (Math.hypot(p.x - tx, p.y - ty) < 26) { st.hits += 1; return false; } ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, Math.PI * 2); ctx.fillStyle = "#f59e0b"; ctx.fill(); return p.x < w + 20 && p.y < floorY; });
+  drawBadgePill(ctx, 12, 12, `Hits: ${st.hits} · Ammo: ${st.ammo}`, st.safetyLocked ? "#64748b" : "#e11d48", "#ffffff");
+  ctx.fillStyle = "#334155"; ctx.font = "700 10.5px system-ui, sans-serif";
+  ctx.fillText(`Angle: ${st.aimAngle}°  |  Power: ${Math.round(norm * 100)}%`, 12, h - 14);
 }
 
 function drawPlantScene(ctx, w, h, st, norm, active, secondaryOk) {
-  const groundY = h - 42;
-  rrect(ctx, 28, 72, 68, 124, 10); ctx.fillStyle = "#0f172a"; ctx.fill(); ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2; ctx.stroke();
-  const tankLvl = secondaryOk ? 0.78 : 0.08;
-  rrect(ctx, 32, 76 + (1 - tankLvl) * 116, 60, tankLvl * 116, 6); ctx.fillStyle = secondaryOk ? "#0284c7" : "#ef4444"; ctx.fill();
-  ctx.strokeStyle = active && secondaryOk ? "#38bdf8" : "#475569"; ctx.lineWidth = 6;
-  ctx.beginPath(); ctx.moveTo(96, 132); ctx.lineTo(w * 0.54, 132); ctx.lineTo(w * 0.54, 104); ctx.stroke();
-  if (active && secondaryOk) {
-    for (let i = 0; i < 6; i++) {
-      ctx.beginPath(); ctx.arc(w * 0.54 + (i % 2 === 0 ? -6 : 6), 106 + ((st.t * 48 + i * 16) % 56), 3.6, 0, Math.PI * 2);
-      ctx.fillStyle = "#38bdf8"; ctx.fill();
-    }
-  }
-  const px = w * 0.64;
-  rrect(ctx, px - 46, groundY - 58, 92, 58, 10); ctx.fillStyle = "#b45309"; ctx.fill();
-  ctx.strokeStyle = "#10b981"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(px, groundY - 56); ctx.lineTo(px, groundY - 122); ctx.stroke();
-  [[-18, -88, -0.5], [18, -98, 0.5], [-16, -114, -0.4], [14, -122, 0.4]].forEach(([ox, oy, ang]) => {
-    ctx.save(); ctx.translate(px + ox, groundY + oy); ctx.rotate(ang);
-    ctx.beginPath(); ctx.ellipse(0, 0, 18, 8, 0, 0, Math.PI * 2); ctx.fillStyle = norm > 0.65 ? "#a3e635" : "#22c55e"; ctx.fill(); ctx.restore();
-  });
-  ctx.fillStyle = "#e2e8f0"; ctx.font = "600 11px ui-monospace, monospace";
-  ctx.fillText(`Soil: ${norm > 0.6 ? "DRY" : "WET"}  |  Pump: ${active && secondaryOk ? "ON (Watering)" : "OFF"}`, 14, h - 12);
+  const floorY = drawDaylightBackdrop(ctx, w, h, false);
+  const px = w * 0.65;
+  drawStudent(ctx, w * 0.25, floorY, st.autoDemo ? st.t * 2 : 0, active ? 0.5 : 0.1, null);
+  rrect(ctx, w * 0.40, floorY - 82, 48, 80, 8); ctx.fillStyle = "#0ea5e9"; ctx.fill(); ctx.strokeStyle = "#0369a1"; ctx.lineWidth = 2; ctx.stroke();
+  ctx.strokeStyle = active && secondaryOk ? "#0284c7" : "#64748b"; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.moveTo(w * 0.40 + 48, floorY - 62); ctx.lineTo(px, floorY - 62); ctx.lineTo(px, floorY - 96); ctx.stroke();
+  if (active && secondaryOk) { for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(px + (i % 2 ? 5 : -5), floorY - 92 + ((st.t * 44 + i * 14) % 44), 3.6, 0, Math.PI * 2); ctx.fillStyle = "#0284c7"; ctx.fill(); } }
+  rrect(ctx, px - 38, floorY - 50, 76, 48, 8); ctx.fillStyle = "#b45309"; ctx.fill();
+  ctx.strokeStyle = "#16a34a"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(px, floorY - 48); ctx.lineTo(px, floorY - 102); ctx.stroke();
+  [[-16, -78, -0.5], [16, -86, 0.5]].forEach(([ox, oy, ang]) => { ctx.save(); ctx.translate(px + ox, floorY + oy); ctx.rotate(ang); ctx.beginPath(); ctx.ellipse(0, 0, 16, 7, 0, 0, Math.PI * 2); ctx.fillStyle = "#22c55e"; ctx.fill(); ctx.restore(); });
+  drawBadgePill(ctx, 12, 12, active && secondaryOk ? "Watering Plant!" : "Soil OK — Standby", active && secondaryOk ? "#16a34a" : "#2563eb", "#ffffff", "#ffffff");
 }
 
 function drawGasScene(ctx, w, h, st, norm, active, sensorVal) {
-  const count = Math.round(6 + norm * 18);
-  for (let i = 0; i < count; i++) {
-    ctx.beginPath(); ctx.arc(70 + ((i * 39 + st.t * 14) % (w - 140)), h - 50 - ((st.t * 28 + i * 23) % 140), 10 + norm * 14, 0, Math.PI * 2);
-    ctx.fillStyle = active ? `rgba(244,63,94,${0.12 + norm * 0.14})` : `rgba(148,163,184,0.12)`; ctx.fill();
-  }
-  const sx = w * 0.5, sy = h * 0.52;
-  if (active) { ctx.strokeStyle = "rgba(244,63,94,0.65)"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sx, sy, 34 + ((st.t * 45) % 44), 0, Math.PI * 2); ctx.stroke(); }
-  ctx.beginPath(); ctx.arc(sx, sy, 28, 0, Math.PI * 2); ctx.fillStyle = active ? "#ef4444" : "#10b981"; ctx.fill();
-  ctx.fillStyle = "#fff"; ctx.font = "800 11px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillText(active ? "ALERT" : "SAFE", sx, sy + 4); ctx.textAlign = "left";
-  ctx.fillStyle = "#e2e8f0"; ctx.font = "600 11px ui-monospace, monospace";
-  ctx.fillText(`Gas: ${sensorVal} ppm  |  Alarm: ${active ? "BUZZER + FAN ON" : "MONITORING"}`, 14, h - 10);
+  const floorY = drawDaylightBackdrop(ctx, w, h, false);
+  drawStudent(ctx, w * 0.25, floorY, active ? st.t * 5 : 0, active ? 0.9 : 0.1, null);
+  for (let i = 0; i < 8 + Math.round(norm * 10); i++) { ctx.beginPath(); ctx.arc(w * 0.58 + Math.sin(st.t + i) * 32, floorY - 30 - ((st.t * 28 + i * 18) % 130), 10 + norm * 10, 0, Math.PI * 2); ctx.fillStyle = active ? "rgba(239,68,68,0.22)" : "rgba(100,116,139,0.16)"; ctx.fill(); }
+  ctx.beginPath(); ctx.arc(w * 0.72, floorY - 90, 26, 0, Math.PI * 2); ctx.fillStyle = active ? "#ef4444" : "#16a34a"; ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.font = "800 10px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillText(active ? "ALARM" : "SAFE", w * 0.72, floorY - 86); ctx.textAlign = "left";
+  drawBadgePill(ctx, 12, 12, active ? `GAS LEAK! (${sensorVal} ppm)` : "Air Safe", active ? "#e11d48" : "#16a34a", "#ffffff", "#ffffff");
 }
 
 function drawBlindStickScene(ctx, w, h, st, norm, active, sensorVal) {
-  const groundY = h - 38;
-  ctx.fillStyle = "#1e293b"; ctx.fillRect(0, groundY, w, 38);
-  drawPerson(ctx, 68, groundY, st.autoDemo ? st.t * 3.5 : 0, 0.3, false);
-  ctx.strokeStyle = "#f8fafc"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(92, groundY - 56); ctx.lineTo(154, groundY - 4); ctx.stroke();
-  ctx.strokeStyle = active ? "rgba(244,63,94,0.85)" : "rgba(56,189,248,0.75)"; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.arc(154, groundY - 28, 16 + ((st.t * 48) % 85), -0.5, 0.35); ctx.stroke();
-  const ox = 188 + (st.autoDemo ? (Math.sin(st.t * 0.8) + 1) * 0.5 : norm) * (w - 260);
-  rrect(ctx, ox, groundY - 62, 34, 62, 6); ctx.fillStyle = "#f97316"; ctx.fill();
-  ctx.fillStyle = "#e2e8f0"; ctx.font = "600 11px ui-monospace, monospace";
-  ctx.fillText(`Distance: ${sensorVal}cm  |  Buzzer/Vibration: ${active ? "FAST BEEP!" : "QUIET"}`, 14, h - 12);
+  const floorY = drawDaylightBackdrop(ctx, w, h, false);
+  drawStudent(ctx, 88, floorY, st.autoDemo ? st.t * 4 : 0, 0.3, null);
+  ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(116, floorY - 56); ctx.lineTo(176, floorY - 4); ctx.stroke();
+  const ox = 200 + (st.autoDemo ? (Math.sin(st.t * 0.8) + 1) * 0.5 : norm) * (w - 255);
+  rrect(ctx, ox, floorY - 58, 34, 58, 6); ctx.fillStyle = "#f97316"; ctx.fill();
+  drawBadgePill(ctx, 12, 12, active ? `Obstacle! ${sensorVal}cm — Beep!` : "Path Clear", active ? "#e11d48" : "#16a34a", "#ffffff", "#ffffff");
 }
 
 function drawDoorScene(ctx, w, h, st, active) {
-  const autoOpen = st.autoDemo && st.demoPhase > 0.35 && st.demoPhase < 0.72;
-  st.doorOpen += (((st.doorTarget || autoOpen || active) ? 1 : 0) - st.doorOpen) * 0.12;
-  const px = w * 0.25 + (st.autoDemo ? st.demoPhase * 60 : 20);
-  drawPerson(ctx, px, h - 36, st.autoDemo ? st.t * 3 : 0, st.doorOpen > 0.2 ? 0.5 : 0.1, false);
-  const dx = w * 0.58 - 44, dy = 52;
-  rrect(ctx, dx, dy, 104, 162, 8); ctx.fillStyle = "#0f172a"; ctx.fill(); ctx.strokeStyle = st.doorOk ? "#10b981" : "#f43f5e"; ctx.lineWidth = 2.5; ctx.stroke();
-  rrect(ctx, dx + 4 + st.doorOpen * 76, dy + 4, 96, 154, 5); ctx.fillStyle = "#3b82f6"; ctx.fill();
-  ctx.fillStyle = "#e2e8f0"; ctx.font = "600 11px ui-monospace, monospace";
-  ctx.fillText(st.doorMsg || (st.doorOpen > 0.3 ? "ACCESS GRANTED — OPEN" : "LOCKED"), 14, h - 12);
+  const floorY = drawDaylightBackdrop(ctx, w, h, false);
+  const open = st.autoDemo ? (st.demoPhase > 0.32 && st.demoPhase < 0.74) : (st.doorTarget || active);
+  st.doorOpen += ((open ? 1 : 0) - st.doorOpen) * 0.14;
+  drawStudent(ctx, w * (0.20 + (st.autoDemo ? st.demoPhase * 0.22 : 0.12)), floorY, st.autoDemo ? st.t * 3.5 : 0, open ? 0.6 : 0.1, null);
+  const dx = w * 0.66 - 44;
+  rrect(ctx, dx, floorY - 134, 88, 134, 8); ctx.fillStyle = "#0f172a"; ctx.fill();
+  rrect(ctx, dx + 4 + st.doorOpen * 64, floorY - 130, 80, 126, 5); ctx.fillStyle = st.doorOk ? "#2563eb" : "#e11d48"; ctx.fill();
+  drawBadgePill(ctx, 12, 12, open ? "Access Granted!" : "Door Locked", open ? "#16a34a" : "#2563eb", "#ffffff", "#ffffff");
 }
 
 function drawSolarScene(ctx, w, h, st, norm, active) {
   const isNight = st.nightMode || norm < 0.3;
-  const sx = w * 0.25 + (st.autoTrack ? Math.sin(st.t * 0.3) * 80 : 0);
-  ctx.beginPath(); ctx.arc(sx, isNight ? 80 : 66, 22, 0, Math.PI * 2); ctx.fillStyle = isNight ? "#cbd5e1" : "#fbbf24"; ctx.fill();
-  ctx.save(); ctx.translate(w * 0.44, 164); ctx.rotate(st.autoTrack && !isNight ? Math.sin(st.t * 0.3) * 0.2 : -0.15);
-  rrect(ctx, -50, -10, 100, 16, 4); ctx.fillStyle = "#1d4ed8"; ctx.fill(); ctx.strokeStyle = "#93c5fd"; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();
-  ctx.strokeStyle = "#64748b"; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(w * 0.8, h - 30); ctx.lineTo(w * 0.8, 92); ctx.stroke();
-  if (isNight || active) {
-    const glow = ctx.createRadialGradient(w * 0.8, 92, 4, w * 0.8, 92, 68);
-    glow.addColorStop(0, "rgba(253,224,71,0.75)"); glow.addColorStop(1, "rgba(253,224,71,0)");
-    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(w * 0.8, 92, 68, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.fillStyle = "#e2e8f0"; ctx.font = "600 11px ui-monospace, monospace";
-  ctx.fillText(`Mode: ${isNight ? "NIGHT" : "DAY"}  |  Lamp: ${isNight || active ? "ON" : "OFF (Charging)"}`, 14, h - 10);
+  const floorY = drawDaylightBackdrop(ctx, w, h, isNight);
+  const sx = w * 0.25 + (st.autoTrack ? Math.sin(st.t * 0.3) * 70 : 0);
+  ctx.beginPath(); ctx.arc(sx, 36, 18, 0, Math.PI * 2); ctx.fillStyle = isNight ? "#cbd5e1" : "#facc15"; ctx.fill();
+  ctx.save(); ctx.translate(w * 0.44, floorY - 40); ctx.rotate(st.autoTrack && !isNight ? Math.sin(st.t * 0.3) * 0.22 : -0.15);
+  rrect(ctx, -46, -8, 92, 14, 4); ctx.fillStyle = "#1d4ed8"; ctx.fill(); ctx.restore();
+  ctx.strokeStyle = "#334155"; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(w * 0.78, floorY); ctx.lineTo(w * 0.78, floorY - 122); ctx.stroke();
+  if (isNight || active) { const g = ctx.createRadialGradient(w * 0.78, floorY - 122, 4, w * 0.78, floorY - 122, 62); g.addColorStop(0, "rgba(253,224,71,0.85)"); g.addColorStop(1, "rgba(253,224,71,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(w * 0.78, floorY - 122, 62, 0, Math.PI * 2); ctx.fill(); }
+  drawBadgePill(ctx, 12, 12, isNight ? "Night — Lamp ON!" : "Day — Charging Battery", isNight ? "#d97706" : "#16a34a", "#ffffff", "#ffffff");
 }
 
 function drawDroneScene(ctx, w, h, st, norm, active) {
-  const cx = w * 0.5, hoverY = st.driving ? 136 - norm * 62 + Math.sin(st.t * 2.5) * 4 : 186;
-  ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(cx - 72, hoverY); ctx.lineTo(cx + 72, hoverY); ctx.stroke();
-  [-72, 72].forEach((ox) => { const bw = st.driving ? 28 + Math.sin(st.t * 16) * 14 : 26; ctx.fillStyle = active ? "#38bdf8" : "#cbd5e1"; rrect(ctx, cx + ox - bw / 2, hoverY - 12, bw, 5, 3); ctx.fill(); });
-  rrect(ctx, cx - 26, hoverY - 10, 52, 22, 9); ctx.fillStyle = "#2563eb"; ctx.fill();
-  ctx.fillStyle = "#e2e8f0"; ctx.font = "600 11px ui-monospace, monospace";
-  ctx.fillText(`Power: ${st.driving ? "ON" : "OFF"}  |  Thrust: ${Math.round(norm * 100)}%`, 14, h - 10);
+  const floorY = drawDaylightBackdrop(ctx, w, h, false);
+  const cx = w * 0.56, hoverY = st.driving ? floorY - 82 - norm * 52 + Math.sin(st.t * 2.5) * 4 : floorY - 22;
+  drawStudent(ctx, w * 0.22, floorY, 0, st.driving ? 0.6 : 0.1, null);
+  ctx.strokeStyle = "#334155"; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(cx - 64, hoverY); ctx.lineTo(cx + 64, hoverY); ctx.stroke();
+  [-64, 64].forEach((ox) => { const bw = st.driving ? 28 + Math.sin(st.t * 16) * 14 : 24; ctx.fillStyle = "#2563eb"; rrect(ctx, cx + ox - bw / 2, hoverY - 10, bw, 5, 3); ctx.fill(); });
+  rrect(ctx, cx - 22, hoverY - 8, 44, 18, 8); ctx.fillStyle = "#0f172a"; ctx.fill();
+  drawBadgePill(ctx, 12, 12, st.driving ? `Flying (${Math.round(norm * 100)}%)` : "Landed", active ? "#16a34a" : "#2563eb", "#ffffff");
 }
 
 function drawTrafficScene(ctx, w, h, st) {
-  const roadY = h - 68;
-  ctx.fillStyle = "#1e293b"; ctx.fillRect(0, roadY, w, 34);
+  const floorY = drawDaylightBackdrop(ctx, w, h, false);
   if (st.autoDemo || st.trainX > -85) { st.trainX += 2.6; if (st.trainX > w + 100) st.trainX = -100; }
   const approaching = st.trainX > -40 && st.trainX < w * 0.72;
-  // Railway gate arm
-  ctx.save(); ctx.translate(w * 0.65, roadY - 4); ctx.rotate(approaching ? 0 : -1.35);
-  rrect(ctx, -95, -5, 95, 9, 4); ctx.fillStyle = approaching ? "#ef4444" : "#10b981"; ctx.fill(); ctx.restore();
-  // Train / Vehicle
-  rrect(ctx, st.trainX, roadY - 26, 78, 28, 6); ctx.fillStyle = "#f59e0b"; ctx.fill();
-  // Signal Pole
-  rrect(ctx, w - 58, 52, 24, 68, 6); ctx.fillStyle = "#0f172a"; ctx.fill();
-  [0, 1, 2].forEach((i) => { ctx.beginPath(); ctx.arc(w - 46, 68 + i * 18, 6, 0, Math.PI * 2); ctx.fillStyle = i === 0 && approaching ? "#ef4444" : i === 2 && !approaching ? "#22c55e" : "#334155"; ctx.fill(); });
-  ctx.fillStyle = "#e2e8f0"; ctx.font = "600 11px ui-monospace, monospace";
-  ctx.fillText(approaching ? "TRAIN DETECTED — Gate CLOSED & RED Signal!" : "TRACK CLEAR — Gate OPEN & GREEN", 14, h - 10);
+  ctx.save(); ctx.translate(w * 0.65, floorY - 36); ctx.rotate(approaching ? 0 : -1.35);
+  rrect(ctx, -88, -5, 88, 9, 4); ctx.fillStyle = approaching ? "#ef4444" : "#16a34a"; ctx.fill(); ctx.restore();
+  rrect(ctx, st.trainX, floorY - 26, 74, 24, 6); ctx.fillStyle = "#f59e0b"; ctx.fill();
+  drawBadgePill(ctx, 12, 12, approaching ? "Train Detected — Gate Closed!" : "Track Clear — Gate Open", approaching ? "#e11d48" : "#16a34a", "#ffffff", "#ffffff");
 }
 
 function drawParkingScene(ctx, w, h, st, active) {
-  const occupied = st.autoDemo ? st.demoPhase > 0.4 && st.demoPhase < 0.85 : active;
-  const slots = [0, 1, 2];
-  slots.forEach((i) => {
-    const sx = 46 + i * 116;
-    const isFull = i === 0 || (i === 1 && occupied);
-    rrect(ctx, sx, 64, 92, 118, 10); ctx.fillStyle = "#1e293b"; ctx.fill();
-    ctx.strokeStyle = isFull ? "#ef4444" : "#22c55e"; ctx.lineWidth = 2.5; ctx.stroke();
-    ctx.beginPath(); ctx.arc(sx + 46, 52, 7, 0, Math.PI * 2); ctx.fillStyle = isFull ? "#ef4444" : "#22c55e"; ctx.fill();
-    if (isFull) { rrect(ctx, sx + 18, 86, 56, 78, 10); ctx.fillStyle = i === 0 ? "#64748b" : "#2563eb"; ctx.fill(); }
-    else { ctx.fillStyle = "#6ee7b7"; ctx.font = "700 11px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillText("FREE", sx + 46, 128); ctx.textAlign = "left"; }
+  drawDaylightBackdrop(ctx, w, h, false);
+  const occupied = st.autoDemo ? st.demoPhase > 0.35 && st.demoPhase < 0.85 : active;
+  [0, 1, 2].forEach((i) => {
+    const sx = 54 + i * 110, isFull = i === 0 || (i === 1 && occupied);
+    rrect(ctx, sx, 74, 86, 120, 10); ctx.fillStyle = "#334155"; ctx.fill();
+    ctx.strokeStyle = isFull ? "#ef4444" : "#22c55e"; ctx.lineWidth = 3; ctx.stroke();
+    if (isFull) { rrect(ctx, sx + 16, 94, 54, 78, 10); ctx.fillStyle = i === 0 ? "#64748b" : "#2563eb"; ctx.fill(); }
+    else { ctx.fillStyle = "#86efac"; ctx.font = "800 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillText("FREE", sx + 43, 138); ctx.textAlign = "left"; }
   });
-  ctx.fillStyle = "#e2e8f0"; ctx.font = "600 11px ui-monospace, monospace";
-  ctx.fillText(`Available Slots: ${occupied ? "1 / 3" : "2 / 3"}`, 14, h - 12);
+  drawBadgePill(ctx, 12, 12, `Free Slots: ${occupied ? "1 / 3" : "2 / 3"}`, "#2563eb", "#ffffff");
 }
 
 function drawRadarScene(ctx, w, h, st, norm, active, sensorVal) {
-  const cx = w / 2, cy = h - 38, maxR = 148;
-  [0.33, 0.66, 1].forEach((k) => { ctx.strokeStyle = "rgba(16,185,129,0.28)"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(cx, cy, maxR * k, Math.PI, 0); ctx.stroke(); });
+  const floorY = drawDaylightBackdrop(ctx, w, h, false);
+  const cx = w / 2, cy = floorY - 6, maxR = 148;
+  ctx.fillStyle = "rgba(15,23,42,0.88)"; ctx.beginPath(); ctx.arc(cx, cy, maxR, Math.PI, 0); ctx.closePath(); ctx.fill();
+  [0.33, 0.66, 1].forEach((k) => { ctx.strokeStyle = "rgba(34,197,94,0.45)"; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(cx, cy, maxR * k, Math.PI, 0); ctx.stroke(); });
   const ang = Math.PI + ((Math.sin(st.t * 1.1) + 1) / 2) * Math.PI;
-  ctx.strokeStyle = "#10b981"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(ang) * maxR, cy + Math.sin(ang) * maxR); ctx.stroke();
-  const blipR = 32 + norm * (maxR - 42);
-  ctx.beginPath(); ctx.arc(cx + Math.cos(Math.PI * 1.35) * blipR, cy + Math.sin(Math.PI * 1.35) * blipR, 7, 0, Math.PI * 2);
-  ctx.fillStyle = active ? "#ef4444" : "#fbbf24"; ctx.fill();
-  ctx.fillStyle = "#e2e8f0"; ctx.font = "600 11px ui-monospace, monospace";
-  ctx.fillText(`Sweep Angle: ${Math.round(((ang - Math.PI) / Math.PI) * 180)}°  |  Target: ${sensorVal} cm`, 14, h - 10);
+  ctx.strokeStyle = "#4ade80"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(ang) * maxR, cy + Math.sin(ang) * maxR); ctx.stroke();
+  drawBadgePill(ctx, 12, 12, `Radar Target: ${sensorVal} cm`, active ? "#e11d48" : "#16a34a", "#ffffff");
 }
 
 function drawArmScene(ctx, w, h, st) {
-  const groundY = h - 36;
-  ctx.fillStyle = "#1e293b"; ctx.fillRect(0, groundY, w, 36);
-  const bx = w * 0.45, by = groundY - 12;
-  const a1 = -1.2 + Math.sin(st.t * 0.8) * 0.5;
-  const a2 = 0.7 + Math.cos(st.t * 0.8) * 0.45;
-  const x1 = bx + Math.cos(a1) * 76, y1 = by + Math.sin(a1) * 76;
-  const x2 = x1 + Math.cos(a1 + a2) * 64, y2 = y1 + Math.sin(a1 + a2) * 64;
-  ctx.strokeStyle = "#3b82f6"; ctx.lineWidth = 10; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-  [[bx, by], [x1, y1], [x2, y2]].forEach(([px, py]) => { ctx.beginPath(); ctx.arc(px, py, 8, 0, Math.PI * 2); ctx.fillStyle = "#fbbf24"; ctx.fill(); });
-  rrect(ctx, x2 - 9, y2 + 4, 18, 18, 3); ctx.fillStyle = "#10b981"; ctx.fill();
-  ctx.fillStyle = "#e2e8f0"; ctx.font = "600 11px ui-monospace, monospace";
-  ctx.fillText(`Robotic Arm — Pick & Place Servo Sweep Active`, 14, h - 10);
-}
-
-function drawHomeScene(ctx, w, h, st, active) {
-  const on = st.autoDemo ? st.demoPhase > 0.35 : (st.lightsOn || active);
-  rrect(ctx, w * 0.16, 48, w * 0.68, 152, 12); ctx.fillStyle = on ? "#1e293b" : "#0b1220"; ctx.fill(); ctx.strokeStyle = "#475569"; ctx.lineWidth = 2; ctx.stroke();
-  // Bulb
-  if (on) { const g = ctx.createRadialGradient(w * 0.36, 92, 6, w * 0.36, 92, 74); g.addColorStop(0, "rgba(253,224,71,0.65)"); g.addColorStop(1, "rgba(253,224,71,0)"); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(w * 0.36, 92, 74, 0, Math.PI * 2); ctx.fill(); }
-  ctx.beginPath(); ctx.arc(w * 0.36, 92, 14, 0, Math.PI * 2); ctx.fillStyle = on ? "#fde047" : "#475569"; ctx.fill();
-  // Fan
-  ctx.save(); ctx.translate(w * 0.66, 92); ctx.rotate(st.driving || on ? st.t * 5 : 0);
-  [0, 2.09, 4.18].forEach((r) => { ctx.save(); ctx.rotate(r); rrect(ctx, -4, -30, 8, 30, 4); ctx.fillStyle = "#38bdf8"; ctx.fill(); ctx.restore(); }); ctx.restore();
-  ctx.fillStyle = "#e2e8f0"; ctx.font = "600 11px ui-monospace, monospace";
-  ctx.fillText(`Light: ${on ? "ON" : "OFF"}  |  Fan: ${st.driving || on ? "RUNNING" : "OFF"}`, 14, h - 12);
+  const floorY = drawDaylightBackdrop(ctx, w, h, false);
+  drawStudent(ctx, w * 0.2, floorY, 0, 0.3, null);
+  const bx = w * 0.56, by = floorY - 10;
+  const a1 = -1.2 + Math.sin(st.t * 0.8) * 0.5, a2 = 0.7 + Math.cos(st.t * 0.8) * 0.45;
+  const x1 = bx + Math.cos(a1) * 74, y1 = by + Math.sin(a1) * 74, x2 = x1 + Math.cos(a1 + a2) * 62, y2 = y1 + Math.sin(a1 + a2) * 62;
+  ctx.strokeStyle = "#2563eb"; ctx.lineWidth = 10; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  [[bx, by], [x1, y1], [x2, y2]].forEach(([px, py]) => { ctx.beginPath(); ctx.arc(px, py, 8, 0, Math.PI * 2); ctx.fillStyle = "#f59e0b"; ctx.fill(); });
+  drawBadgePill(ctx, 12, 12, "Robotic Arm Active", "#2563eb", "#ffffff");
 }
 
 function drawWaterTankScene(ctx, w, h, st, norm, active, sensorVal) {
+  const floorY = drawDaylightBackdrop(ctx, w, h, false);
   const level = st.autoDemo ? (Math.sin(st.t * 0.6 - 1.5) + 1) / 2 : norm;
-  rrect(ctx, w / 2 - 64, 52, 128, 148, 12); ctx.fillStyle = "#0f172a"; ctx.fill(); ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2.5; ctx.stroke();
-  const fh = Math.max(8, level * 140);
-  rrect(ctx, w / 2 - 60, 52 + 144 - fh, 120, fh, 8); ctx.fillStyle = level > 0.85 ? "#ef4444" : "#0284c7"; ctx.fill();
-  ctx.fillStyle = "#e2e8f0"; ctx.font = "600 11px ui-monospace, monospace";
-  ctx.fillText(`Tank Level: ${Math.round(level * 100)}% (${sensorVal})  |  Motor: ${level > 0.85 || active ? "AUTO OFF + ALARM!" : "FILLING"}`, 14, h - 12);
+  rrect(ctx, w / 2 - 58, 56, 116, floorY - 62, 12); ctx.fillStyle = "#0f172a"; ctx.fill();
+  const fh = Math.max(8, level * (floorY - 72));
+  rrect(ctx, w / 2 - 54, floorY - 8 - fh, 108, fh, 8); ctx.fillStyle = level > 0.85 ? "#ef4444" : "#0ea5e9"; ctx.fill();
+  drawBadgePill(ctx, 12, 12, level > 0.85 ? "TANK FULL — Motor OFF!" : `Water Level: ${Math.round(level * 100)}% (${sensorVal})`, level > 0.85 ? "#e11d48" : "#2563eb", "#ffffff");
+}
+
+/** Captures a crisp 2-panel BEFORE / AFTER illustrated storyboard canvas for PDF & PNG! */
+export function renderStoryboardSheetCanvas(bp, sim, value, secondaryOk) {
+  const W = 1040, H = 560;
+  const sheet = document.createElement("canvas");
+  sheet.width = W; sheet.height = H;
+  const sctx = sheet.getContext("2d");
+  sctx.fillStyle = "#ffffff";
+  sctx.fillRect(0, 0, W, H);
+
+  const panels = [
+    { label: "STEP 1: DETECTING / BEFORE", phase: 0.16, val: sim.min ?? 0, y: 0 },
+    { label: "STEP 2: ACTION / AFTER", phase: 0.50, val: sim.max ?? 100, y: 284 },
+  ];
+  for (const p of panels) {
+    const c = document.createElement("canvas");
+    c.width = W; c.height = 270;
+    Object.defineProperty(c, "clientWidth", { value: W });
+    const st = createInitialStageState(detectSimScene(bp));
+    st.demoPhase = p.phase;
+    st.t = p.phase * 12;
+    drawSimStage(c, st, sim, p.val, secondaryOk, bp);
+    sctx.drawImage(c, 0, p.y, W, 270);
+    sctx.strokeStyle = "#cbd5e1";
+    sctx.lineWidth = 2;
+    sctx.strokeRect(1, p.y + 1, W - 2, 268);
+  }
+  return sheet;
 }
 
 export function renderStageSnapshotCanvas(bp, sim, value, secondaryOk) {
-  const c = document.createElement("canvas");
-  c.width = 560;
-  c.height = 250;
-  Object.defineProperty(c, "clientWidth", { value: 560 });
-  const st = createInitialStageState(detectSimScene(bp));
-  st.demoPhase = 0.48; // Show the coolest mid-action frame in PDF & Poster!
-  drawSimStage(c, st, sim, value, secondaryOk, bp);
-  return c;
+  return renderStoryboardSheetCanvas(bp, sim, value, secondaryOk);
 }

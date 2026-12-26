@@ -434,6 +434,21 @@ await test("detectSimScene maps car/glove/launcher/plant/custom accurately & glo
   const svg = buildSchematicSvg(BLUEPRINTS["plant-watering"]);
   assert.ok(svg.includes("WIRES TOTAL"));
   assert.ok(svg.includes("Real Wiring Schematic"));
+
+  // Fuzzy wire resolver test: even mismatched label/case names MUST draw wires!
+  const fuzzySvg = buildSchematicSvg({
+    title: "AI Fuzzy Wire Test",
+    diagramModules: [
+      { id: "mic_1", label: "KY-037 Sound Sensor", role: "input", pins: ["AO"] },
+      { id: "mcu", label: "Arduino Uno", role: "mcu", pins: ["A0", "D5"] },
+      { id: "lamp_out", label: "Relay + Lamp", role: "output", pins: ["IN"] },
+    ],
+    wiring: [
+      { from: "KY-037 Sound", fromPin: "AO", to: "Arduino", toPin: "A0", color: "blue" },
+      { from: "arduino", fromPin: "D5", to: "Lamp", toPin: "IN", color: "green" },
+    ],
+  });
+  assert.ok(fuzzySvg.includes("2 WIRES TOTAL"), `Expected 2 wires resolved, got: ${fuzzySvg.match(/\d+ WIRES TOTAL/)?.[0]}`);
 });
 
 await test("Admin API enforces ADMIN_PASSWORD, logs AI searches & returns overview without leaking DMs", async () => {

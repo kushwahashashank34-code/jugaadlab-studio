@@ -114,62 +114,117 @@ function drawHardwareIcon(m) {
   return "";
 }
 
+function normalizeRef(s) {
+  return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** Smart fuzzy wire endpoint resolver so AI-generated wires NEVER silently vanish! */
+export function resolveWireModule(ref, rects, fallbackMcu = null) {
+  if (!ref) return fallbackMcu || null;
+  if (rects.has(ref)) return rects.get(ref);
+  const low = String(ref).toLowerCase().trim();
+  const norm = normalizeRef(ref);
+  const all = Array.from(rects.values());
+
+  // 1) Case-insensitive exact id match
+  let found = all.find((m) => String(m.id || "").toLowerCase() === low || normalizeRef(m.id) === norm);
+  if (found) return found;
+
+  // 2) Exact or substring label match
+  found = all.find((m) => normalizeRef(m.label) === norm);
+  if (found) return found;
+  if (norm.length >= 2) {
+    found = all.find((m) => normalizeRef(m.label).includes(norm) || norm.includes(normalizeRef(m.id)));
+    if (found) return found;
+  }
+
+  // 3) Role / keyword match (arduino/esp32 -> mcu, battery/5v/gnd -> power, etc.)
+  if (/\b(arduino|uno|nano|mega|esp32|esp8266|nodemcu|pico|pi|mcu|board|controller|cpu)\b/i.test(low)) {
+    found = all.find((m) => m.role === "mcu");
+    if (found) return found;
+  }
+  if (/\b(power|battery|bank|supply|adapter|5v|3\.3v|12v|vcc|gnd|usb|cell|18650)\b/i.test(low)) {
+    found = all.find((m) => m.role === "power");
+    if (found) return found;
+  }
+  const tokens = low.split(/[\s_\-/,()]+/).filter((t) => t.length >= 3);
+  for (const tok of tokens) {
+    found = all.find((m) => String(m.label || "").toLowerCase().includes(tok) || String(m.id || "").toLowerCase().includes(tok));
+    if (found) return found;
+  }
+  return fallbackMcu || null;
+}
+
 export function buildSchematicSvg(blueprint, highlightId = null) {
   const layout = computeDiagramLayout(blueprint);
-  const { width, height, rects } = layout;
-  const wires = blueprint?.wiring || [];
+  const { width, height, rects, mcu } = layout;
+  const rawWires = Array.isArray(blueprint?.wiring) ? blueprint.wiring : [];
+
+  // Resolve EVERY wire cleanly — if a pin name or module label is slightly off, it STILL draws!
+  const resolvedWires = rawWires
+    .map((w, idx) => {
+      const a = resolveWireModule(w.from, rects, null);
+      const b = resolveWireModule(w.to, rects, mcu);
+      if (!a || !b || a.id === b.id) return null;
+      return { ...w, _a: a, _b: b, _idx: idx };
+    })
+    .filter(Boolean);
+
+  // If AI gave modules but zero valid wires, auto-link inputs -> MCU and outputs -> MCU visually
+  if (resolvedWires.length === 0 && mcu) {
+    for (const m of rects.values()) {
+      if (m.id === mcu.id) continue;
+      if (m.role === "input") {
+        resolvedWires.push({ from: m.id, fromPin: "SIG", to: mcu.id, toPin: "IN", color: "blue", _a: m, _b: mcu, _idx: resolvedWires.length });
+      } else if (m.role === "output") {
+        resolvedWires.push({ from: mcu.id, fromPin: "OUT", to: m.id, toPin: "IN", color: "green", _a: mcu, _b: m, _idx: resolvedWires.length });
+      } else if (m.role === "power") {
+        resolvedWires.push({ from: m.id, fromPin: "5V/GND", to: mcu.id, toPin: "VIN/GND", color: "red", _a: m, _b: mcu, _idx: resolvedWires.length });
+      }
+    }
+  }
 
   // Track exact per-side pin offsets so EVERY wire terminates on its own distinct pin pad!
   const sideSlots = new Map();
+  const getSide = (rect, other) => {
+    if (rect.role === "power") return "top";
+    if (other.role === "power") return "bottom";
+    return rect.x < other.x ? "right" : "left";
+  };
   const nextPadPos = (rect, side) => {
     const key = `${rect.id}:${side}`;
     const idx = sideSlots.get(key) || 0;
     sideSlots.set(key, idx + 1);
-    const total = Math.max(1, wires.filter((w) => {
-      const a = rects.get(w.from), b = rects.get(w.to);
-      if (!a || !b) return false;
-      if (w.from === rect.id) {
-        const s = a.role === "power" ? "top" : a.x < b.x ? "right" : "left";
-        return s === side;
-      }
-      if (w.to === rect.id) {
-        const s = a.role === "power" ? "bottom" : a.x < b.x ? "left" : "right";
-        return s === side;
-      }
+    const total = Math.max(1, resolvedWires.filter((w) => {
+      if (w._a.id === rect.id && getSide(w._a, w._b) === side) return true;
+      if (w._b.id === rect.id && getSide(w._b, w._a) === side) return true;
       return false;
     }).length);
 
-    if (side === "left") {
-      return { x: rect.x, y: rect.y + 26 + ((idx + 0.5) / total) * (rect.h - 40) };
-    }
-    if (side === "right") {
-      return { x: rect.x + rect.w, y: rect.y + 26 + ((idx + 0.5) / total) * (rect.h - 40) };
-    }
-    if (side === "top") {
-      return { x: rect.x + 48 + ((idx + 0.5) / total) * (rect.w - 96), y: rect.y };
-    }
-    return { x: rect.x + 30 + ((idx + 0.5) / total) * (rect.w - 60), y: rect.y + rect.h };
+    if (side === "left") return { x: rect.x, y: rect.y + 24 + ((idx + 0.5) / total) * (rect.h - 38) };
+    if (side === "right") return { x: rect.x + rect.w, y: rect.y + 24 + ((idx + 0.5) / total) * (rect.h - 38) };
+    if (side === "top") return { x: rect.x + 56 + ((idx + 0.5) / total) * (rect.w - 112), y: rect.y };
+    return { x: rect.x + 34 + ((idx + 0.5) / total) * (rect.w - 68), y: rect.y + rect.h };
   };
 
-  const wirePaths = wires
+  const wirePaths = resolvedWires
     .map((w, idx) => {
-      const a = rects.get(w.from);
-      const b = rects.get(w.to);
-      if (!a || !b) return "";
-      const color = WIRE_COLORS[w.color] || "#2563eb";
-      const isHighlighted = !highlightId || w.from === highlightId || w.to === highlightId;
+      const a = w._a;
+      const b = w._b;
+      const color = WIRE_COLORS[w.color] || (/gnd|black/i.test(`${w.fromPin} ${w.toPin}`) ? "#334155" : /vcc|5v|3\.3v|red/i.test(`${w.fromPin} ${w.toPin}`) ? "#ef4444" : "#2563eb");
+      const isHighlighted = !highlightId || a.id === highlightId || b.id === highlightId;
       const opacity = isHighlighted ? 1 : 0.18;
-      const strokeW = highlightId && (w.from === highlightId || w.to === highlightId) ? 3.4 : 2.5;
+      const strokeW = highlightId && (a.id === highlightId || b.id === highlightId) ? 3.5 : 2.6;
 
-      const sideA = a.role === "power" ? "top" : a.x < b.x ? "right" : "left";
-      const sideB = a.role === "power" ? "bottom" : a.x < b.x ? "left" : "right";
+      const sideA = getSide(a, b);
+      const sideB = getSide(b, a);
       const p1 = nextPadPos(a, sideA);
       const p2 = nextPadPos(b, sideB);
 
       let cx1, cy1, cx2, cy2;
-      if (a.role === "power") {
-        cx1 = p1.x; cy1 = p1.y - 34;
-        cx2 = p2.x; cy2 = p2.y + 34;
+      if (sideA === "top" || sideB === "top") {
+        cx1 = p1.x; cy1 = (p1.y + p2.y) / 2;
+        cx2 = p2.x; cy2 = (p1.y + p2.y) / 2;
       } else {
         const midX = (p1.x + p2.x) / 2;
         cx1 = midX; cy1 = p1.y;
@@ -177,19 +232,19 @@ export function buildSchematicSvg(blueprint, highlightId = null) {
       }
 
       const d = `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} C ${cx1.toFixed(1)} ${cy1.toFixed(1)}, ${cx2.toFixed(1)} ${cy2.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
-      const lx = (p1.x + p2.x) / 2;
-      const ly = (p1.y + p2.y) / 2 + (idx % 2 === 0 ? -4 : 6);
-      const pinBadge = `${String(w.fromPin || "").slice(0, 8)} → ${String(w.toPin || "").slice(0, 8)}`;
-      const bw = Math.max(58, pinBadge.length * 5.4 + 10);
+      // Stagger pin badges along curve so neighboring labels never stack on top of each other
+      const tPos = 0.35 + ((idx % 3) * 0.15);
+      const lx = (1 - tPos) * p1.x + tPos * p2.x;
+      const ly = (1 - tPos) * p1.y + tPos * p2.y;
+      const pinBadge = `${String(w.fromPin || "SIG").slice(0, 8)} → ${String(w.toPin || "PIN").slice(0, 8)}`;
+      const bw = Math.max(58, pinBadge.length * 5.3 + 10);
 
       return `<g opacity="${opacity}">
-        <path d="${d}" fill="none" stroke="#ffffff" stroke-width="${strokeW + 2.4}" stroke-linecap="round" opacity="0.85"/>
+        <path d="${d}" fill="none" stroke="#ffffff" stroke-width="${strokeW + 2.6}" stroke-linecap="round" opacity="0.9"/>
         <path d="${d}" fill="none" stroke="${color}" stroke-width="${strokeW}" stroke-linecap="round"/>
-        <!-- Metallic solder/header pads -->
-        <circle cx="${p1.x.toFixed(1)}" cy="${p1.y.toFixed(1)}" r="4.6" fill="#fbbf24" stroke="${color}" stroke-width="1.8"/>
-        <circle cx="${p2.x.toFixed(1)}" cy="${p2.y.toFixed(1)}" r="4.6" fill="#fbbf24" stroke="${color}" stroke-width="1.8"/>
-        <!-- Inline exact pin-to-pin label -->
-        <rect x="${(lx - bw / 2).toFixed(1)}" y="${(ly - 8).toFixed(1)}" width="${bw.toFixed(1)}" height="15" rx="4" fill="#ffffff" stroke="${color}" stroke-width="1"/>
+        <circle cx="${p1.x.toFixed(1)}" cy="${p1.y.toFixed(1)}" r="4.8" fill="#fbbf24" stroke="${color}" stroke-width="1.8"/>
+        <circle cx="${p2.x.toFixed(1)}" cy="${p2.y.toFixed(1)}" r="4.8" fill="#fbbf24" stroke="${color}" stroke-width="1.8"/>
+        <rect x="${(lx - bw / 2).toFixed(1)}" y="${(ly - 8).toFixed(1)}" width="${bw.toFixed(1)}" height="15.5" rx="4" fill="#ffffff" stroke="${color}" stroke-width="1.1"/>
         <text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" font-size="8.2" font-weight="700" text-anchor="middle" fill="#0f172a" font-family="ui-monospace, monospace">${escapeHtml(pinBadge)}</text>
       </g>`;
     })
@@ -204,7 +259,7 @@ export function buildSchematicSvg(blueprint, highlightId = null) {
       const stroke = isMcu ? (isEsp ? "#475569" : "#0d9488") : style.stroke;
       const titleColor = isMcu ? "#f8fafc" : "#0f172a";
       const subColor = isMcu ? "#cbd5e1" : "#475569";
-      const dim = highlightId && highlightId !== m.id && !wires.some((w) => (w.from === highlightId && w.to === m.id) || (w.to === highlightId && w.from === m.id));
+      const dim = highlightId && highlightId !== m.id && !resolvedWires.some((w) => (w._a.id === highlightId && w._b.id === m.id) || (w._b.id === highlightId && w._a.id === m.id));
       const pins = (m.pins || []).slice(0, isMcu ? 6 : 2);
       const hasIcon = !isMcu && m.role !== "power";
       const pinText = isMcu
@@ -238,7 +293,7 @@ export function buildSchematicSvg(blueprint, highlightId = null) {
     <rect width="${width}" height="${height}" rx="12" fill="url(#jlGrid)" opacity="0.75"/>
     <text x="20" y="28" font-size="13" font-weight="800" fill="#0f172a" font-family="system-ui, sans-serif">${escapeHtml(String(blueprint?.title || "Project Schematic").slice(0, 56))} — Real Wiring Schematic</text>
     <rect x="${width - 122}" y="12" width="102" height="22" rx="11" fill="#eff6ff" stroke="#2563eb" stroke-width="1"/>
-    <text x="${width - 71}" y="26.5" font-size="10" font-weight="700" fill="#1d4ed8" text-anchor="middle" font-family="system-ui, sans-serif">${wires.length} WIRES TOTAL</text>
+    <text x="${width - 71}" y="26.5" font-size="10" font-weight="700" fill="#1d4ed8" text-anchor="middle" font-family="system-ui, sans-serif">${resolvedWires.length} WIRES TOTAL</text>
     ${nodesSvg}
     ${wirePaths}
     <!-- Color Legend -->

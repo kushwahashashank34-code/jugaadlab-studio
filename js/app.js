@@ -17,6 +17,7 @@ import {
   getSceneControls,
   createInitialStageState,
   drawSimStage,
+  renderStoryboardSheetCanvas,
 } from "./engine/sim-stage.js";
 import { downloadRealPdfReport, downloadProjectPosterPng } from "./engine/pdf-gen.js";
 import {
@@ -809,6 +810,7 @@ function renderWorkbench() {
               else if (b.type === "finger") isOn = Boolean(state.stageState.fingers?.[b.idx]);
               return `<button type="button" class="pill-btn stage-btn ${b.type === "fire" ? "fire-btn" : isOn ? "accent" : ""}" data-stage-act="${escapeHtml(b.id)}">${escapeHtml(b.label)}</button>`;
             }).join("")}
+            <button type="button" class="pill-btn stage-btn" id="btn-save-storyboard">⬇ Storyboard PNG</button>
           </div>
         </div>`
       : "";
@@ -1573,6 +1575,7 @@ function bindEvents() {
       const st = state.stageState;
       if (act === "toggleDemo") st.autoDemo = !st.autoDemo;
       else if (act === "walkPerson") { st.autoDemo = true; st.demoPhase = 0.02; }
+      else if (act === "clapTrigger") { st.autoDemo = false; st.voiceBurst = 28; st.lightsOn = !st.lightsOn; }
       else if (act === "toggleLid") { st.autoDemo = false; st.lidManual = true; st.lidTargetOpen = !st.lidTargetOpen; }
       else if (act === "emptyBin") { st.binFill = 0.08; showToast("Dustbin emptied! (8% full)"); }
       else if (act === "armPick") { st.autoDemo = true; st.t = 0; }
@@ -1667,6 +1670,16 @@ function bindEvents() {
     if (mod) {
       state.highlightModId = state.highlightModId === mod.dataset.modId ? null : mod.dataset.modId;
       renderWorkbench();
+      return;
+    }
+    if (e.target.closest("#btn-save-storyboard")) {
+      const sheet = renderStoryboardSheetCanvas(bp, bp.simulator || {}, state.sim.value, state.sim.secondaryOk);
+      const a = document.createElement("a");
+      const slug = String(bp.title || "project").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 36);
+      a.href = sheet.toDataURL("image/png");
+      a.download = `${slug}-storyboard.png`;
+      a.click();
+      showToast("2-Step Illustrated Storyboard PNG saved!");
       return;
     }
     if (e.target.closest("#btn-sim-spike")) {

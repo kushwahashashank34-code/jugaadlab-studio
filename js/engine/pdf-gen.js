@@ -168,34 +168,39 @@ export async function downloadRealPdfReport(bp, ownedPartIds = [], simValue = nu
   c1.font = "600 22px system-ui, sans-serif";
   c1.fillText(`${bp.domain || "STEM Project"}  ·  ${bp.difficulty || "Student Build"}  ·  Safety Score: ${safety.score}/100 (${safety.grade})`, 64, 206);
 
-  // Project live simulation snapshot
+  // Project 2-Panel Daylight Illustrated Storyboard
   const sim = bp.simulator || { min: 0, max: 100, initial: 60, threshold: 50, compare: "gt" };
   const snap = renderStageSnapshotCanvas(bp, sim, simValue ?? sim.initial ?? 60, true);
-  rrect(c1, 64, 266, W - 128, 420, 20);
-  c1.fillStyle = "#0b1220";
+  rrect(c1, 64, 256, W - 128, 520, 18);
+  c1.fillStyle = "#f8fafc";
   c1.fill();
-  c1.drawImage(snap, 80, 282, W - 160, 388);
+  c1.strokeStyle = "#cbd5e1";
+  c1.lineWidth = 2;
+  c1.stroke();
+  c1.drawImage(snap, 76, 268, W - 152, 496);
 
-  let y = 736;
+  let y = 824;
   const drawSection = (title, bodyText, listItems = null, accent = "#1d4ed8") => {
+    if (y > H - 150) return;
     c1.fillStyle = accent;
-    c1.font = "800 28px system-ui, sans-serif";
+    c1.font = "800 25px system-ui, sans-serif";
     c1.fillText(title, 64, y);
     c1.strokeStyle = "#cbd5e1";
-    c1.lineWidth = 2;
-    c1.beginPath(); c1.moveTo(64, y + 12); c1.lineTo(W - 64, y + 12); c1.stroke();
-    y += 46;
+    c1.lineWidth = 1.6;
+    c1.beginPath(); c1.moveTo(64, y + 10); c1.lineTo(W - 64, y + 10); c1.stroke();
+    y += 38;
     c1.fillStyle = "#1e293b";
-    c1.font = "500 23px system-ui, sans-serif";
-    if (bodyText) y = wrapText(c1, bodyText, 64, y, W - 128, 33, 5) + 18;
+    c1.font = "500 21px system-ui, sans-serif";
+    if (bodyText) y = wrapText(c1, bodyText, 64, y, W - 128, 29, 4) + 14;
     if (listItems) {
-      for (const item of listItems.slice(0, 6)) {
+      for (const item of listItems.slice(0, 5)) {
+        if (y > H - 90) break;
         c1.fillStyle = accent;
         c1.fillText("•", 70, y);
         c1.fillStyle = "#1e293b";
-        y = wrapText(c1, item, 96, y, W - 160, 32, 2) + 8;
+        y = wrapText(c1, item, 94, y, W - 158, 28, 2) + 5;
       }
-      y += 14;
+      y += 12;
     }
   };
 
@@ -206,7 +211,7 @@ export async function downloadRealPdfReport(bp, ownedPartIds = [], simValue = nu
 
   c1.fillStyle = "#64748b";
   c1.font = "600 18px system-ui, sans-serif";
-  c1.fillText("Created with JugaadLab Studio (jugaadlab.pages.dev)  ·  Page 1 of 2", 64, H - 40);
+  c1.fillText("Created with JugaadLab Studio (jugaadlab.pages.dev)  ·  Page 1 of 3", 64, H - 40);
   pages.push({ w: W, h: H, bytes: dataUrlToUint8(p1.c.toDataURL("image/jpeg", 0.88)) });
 
   // ---------- PAGE 2: Realistic Wiring Diagram + Parts BOM + Viva Q&A ----------
@@ -265,8 +270,73 @@ export async function downloadRealPdfReport(bp, ownedPartIds = [], simValue = nu
 
   c2.fillStyle = "#64748b";
   c2.font = "600 18px system-ui, sans-serif";
-  c2.fillText("Created with JugaadLab Studio (jugaadlab.pages.dev)  ·  Page 2 of 2", 64, H - 40);
+  c2.fillText("Created with JugaadLab Studio (jugaadlab.pages.dev)  ·  Page 2 of 3", 64, H - 40);
   pages.push({ w: W, h: H, bytes: dataUrlToUint8(p2.c.toDataURL("image/jpeg", 0.88)) });
+
+  // ---------- PAGE 3: Pin-to-Pin Wiring Table + Clean Source Code + Judge Pitch ----------
+  const p3 = makePage();
+  const c3 = p3.ctx;
+  c3.fillStyle = "#1d4ed8";
+  c3.font = "800 30px system-ui, sans-serif";
+  c3.fillText("8. Pin-to-Pin Wiring Table", 64, 78);
+  let y3 = 114;
+  c3.font = "700 19px system-ui, sans-serif";
+  rrect(c3, 64, y3 - 22, W - 128, 34, 6);
+  c3.fillStyle = "#eff6ff";
+  c3.fill();
+  c3.fillStyle = "#1d4ed8";
+  c3.fillText("From Pin", 80, y3 + 1);
+  c3.fillText("To Pin", 330, y3 + 1);
+  c3.fillText("Wire Color", 580, y3 + 1);
+  c3.fillText("Note", 760, y3 + 1);
+  y3 += 38;
+  c3.font = "500 18px ui-monospace, monospace";
+  for (const w of (bp.wiring || []).slice(0, 12)) {
+    rrect(c3, 64, y3 - 20, W - 128, 30, 5);
+    c3.fillStyle = "#f8fafc";
+    c3.fill();
+    c3.fillStyle = "#0f172a";
+    c3.fillText(String(w.fromPin || "—").slice(0, 16), 80, y3 + 1);
+    c3.fillText(String(w.toPin || "—").slice(0, 16), 330, y3 + 1);
+    c3.fillText(String(w.color || "blue").toUpperCase(), 580, y3 + 1);
+    c3.fillStyle = "#475569";
+    c3.fillText(String(w.note || "").slice(0, 28), 760, y3 + 1);
+    y3 += 34;
+  }
+
+  y3 += 28;
+  c3.fillStyle = "#047857";
+  c3.font = "800 30px system-ui, sans-serif";
+  c3.fillText(`9. Source Code (${String(bp.codeLanguage || "CPP").toUpperCase()})`, 64, y3);
+  y3 += 22;
+  const codeLines = String(bp.code || "// No code included").split("\n").slice(0, 38);
+  const codeBoxH = Math.min(820, Math.max(220, codeLines.length * 21 + 36));
+  rrect(c3, 64, y3, W - 128, codeBoxH, 14);
+  c3.fillStyle = "#0f172a";
+  c3.fill();
+  c3.fillStyle = "#e2e8f0";
+  c3.font = "500 15.5px ui-monospace, monospace";
+  let cy = y3 + 30;
+  for (const ln of codeLines) {
+    if (cy > y3 + codeBoxH - 18) break;
+    c3.fillText(ln.slice(0, 96), 84, cy);
+    cy += 21;
+  }
+
+  y3 = Math.min(H - 150, y3 + codeBoxH + 44);
+  c3.fillStyle = "#7c3aed";
+  c3.font = "800 24px system-ui, sans-serif";
+  c3.fillText("10. Ready Judge Pitch Script", 64, y3);
+  y3 += 32;
+  c3.fillStyle = "#1e293b";
+  c3.font = "500 20px system-ui, sans-serif";
+  const pitch = bp.pitchScript || `Hello judges! My project is "${bp.title}". It solves a real everyday problem using safe modular sensors and automation.`;
+  wrapText(c3, pitch, 64, y3, W - 128, 28, 3);
+
+  c3.fillStyle = "#64748b";
+  c3.font = "600 18px system-ui, sans-serif";
+  c3.fillText("Created with JugaadLab Studio (jugaadlab.pages.dev)  ·  Page 3 of 3", 64, H - 40);
+  pages.push({ w: W, h: H, bytes: dataUrlToUint8(p3.c.toDataURL("image/jpeg", 0.88)) });
 
   const pdfBlob = packJpegsToPdfBlob(pages);
   const url = URL.createObjectURL(pdfBlob);
