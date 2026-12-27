@@ -497,6 +497,11 @@ function renderChat() {
       </div>
       <h1>${isHi ? "आज कौन सा प्रोजेक्ट बनाना है?" : isH ? "Aaj kaunsa project banana hai?" : "What are we engineering today?"}</h1>
       <p>${isHi ? "अपना आइडिया लिखो, फोटो या PDF भेजो — मैं आसान भाषा में पूरा गाइड दूंगा।" : isH ? "Idea likho, photo ya PDF bhejo — main detail aur simple me samjhaunga." : "Type an idea, attach a photo or PDF — I'll guide you step by step."}</p>
+      <a href="https://www.youtube.com/@jugaad_lab?sub_confirmation=1" target="_blank" rel="noopener noreferrer" class="welcome-yt-link">
+        <svg width="20" height="14" viewBox="0 0 24 17" aria-hidden="true"><rect width="24" height="17" rx="4.2" fill="#FF0000"/><polygon points="9.8,4.6 16.5,8.5 9.8,12.4" fill="#FFFFFF"/></svg>
+        <span>Watch live demos on YouTube · <strong>@jugaad_lab</strong></span>
+        <span class="welcome-yt-pill">Subscribe</span>
+      </a>
       <div class="starter-grid">
         ${STARTER_IDEAS.map(
           (s) => `<button type="button" class="starter-card" data-starter="${escapeHtml(s.prompt)}">
@@ -1133,6 +1138,7 @@ async function handleSend(overrideText = null) {
       accessCode: state.accessCode,
       userMeta: {
         userId: prof?.userId || "anon",
+        visitorId: getVisitorId(),
         name: prof?.name || state.authUser?.name || "Guest",
         city: prof?.city || "",
         language: state.prefs.language,
@@ -1926,6 +1932,73 @@ function loadSharedProjectIfPresent() {
   return true;
 }
 
+function getVisitorId() {
+  try {
+    let vid = localStorage.getItem("jl_vid");
+    if (!vid) {
+      vid = `v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem("jl_vid", vid);
+    }
+    return vid;
+  } catch {
+    return "v_ephemeral";
+  }
+}
+
+function getDeviceKind() {
+  return /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || "") ? "Mobile" : "Desktop";
+}
+
+let _analyticsTimer = 0;
+let _lastActiveTick = Date.now();
+function sendAnalyticsPing(event = "heartbeat", deltaSec = 0, useBeacon = false) {
+  try {
+    if (!/^https?:$/i.test(window.location.protocol)) return;
+    const prof = window.__jlCommunity?.getProfile?.();
+    const payload = JSON.stringify({
+      visitorId: getVisitorId(),
+      event,
+      deltaSec: Math.max(0, Math.min(180, Math.round(deltaSec))),
+      name: prof?.name || state.authUser?.name || "Guest",
+      city: prof?.city || "",
+      device: getDeviceKind(),
+    });
+    if (useBeacon && typeof navigator.sendBeacon === "function") {
+      navigator.sendBeacon("/api/analytics/ping", new Blob([payload], { type: "application/json" }));
+      return;
+    }
+    fetch("/api/analytics/ping", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {}
+}
+
+function startAnalyticsLoop() {
+  if (_analyticsTimer) return;
+  _lastActiveTick = Date.now();
+  sendAnalyticsPing("open", 0);
+  const flushElapsed = (useBeacon = false) => {
+    const now = Date.now();
+    const elapsedSec = Math.round((now - _lastActiveTick) / 1000);
+    if (elapsedSec >= 15) {
+      _lastActiveTick = now;
+      sendAnalyticsPing("heartbeat", Math.min(180, elapsedSec), useBeacon);
+    }
+  };
+  _analyticsTimer = setInterval(() => {
+    if (!document.hidden) flushElapsed(false);
+    else _lastActiveTick = Date.now();
+  }, 120000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) flushElapsed(true);
+    else _lastActiveTick = Date.now();
+  });
+}
+
 async function boot() {
   window.addEventListener("error", (e) => captureError(e.message || e.error));
   window.addEventListener("unhandledrejection", (e) => captureError(e.reason?.message || e.reason));
@@ -2002,6 +2075,7 @@ async function boot() {
   });
 
   renderAll();
+  startAnalyticsLoop();
   const openedShared = state.threads[0]?.messages?.[0]?.modeLabel === "Shared Link";
   const [health, auth] = await Promise.all([probeCloudHealth(), fetchAuthState()]);
   state.cloudHealth = health;

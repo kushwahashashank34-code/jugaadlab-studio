@@ -76,7 +76,8 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="btn" id="btn-refresh">↻ Refresh</button>
-            <button type="button" class="btn" id="btn-export-csv">⬇ CSV</button>
+            <button type="button" class="btn" id="btn-export-users-csv">⬇ Users CSV</button>
+            <button type="button" class="btn" id="btn-export-csv">⬇ Searches CSV</button>
             <a href="/" class="btn">← App</a>
             <button type="button" class="btn btn-danger" id="btn-logout">Logout</button>
           </div>
@@ -86,7 +87,8 @@
         <div class="card" id="topics-card" style="padding:12px 14px"></div>
 
         <div class="tabs" id="admin-tabs">
-          <button type="button" class="tab active" data-tab="searches">AI Searches</button>
+          <button type="button" class="tab active" data-tab="users">Users &amp; Time</button>
+          <button type="button" class="tab" data-tab="searches">AI Searches</button>
           <button type="button" class="tab" data-tab="feedback">Feedback &amp; Bugs</button>
           <button type="button" class="tab" data-tab="community">Community &amp; Market</button>
           <button type="button" class="tab" data-tab="online">Online Makers</button>
@@ -94,7 +96,8 @@
 
         <div class="card">
           <div class="toolbar">
-            <input id="admin-search" type="search" class="input" style="flex:1;min-width:190px;padding:8px 11px;font-size:13px" placeholder="Search by user name, city, or query…" />
+            <input id="admin-search" type="search" class="input" style="flex:1;min-width:190px;padding:8px 11px;font-size:13px" placeholder="Search by user name, email, city, or query…" />
+            <div id="user-filter-bar" style="display:flex;gap:5px;flex-wrap:wrap"></div>
             <button type="button" class="btn btn-danger hidden" id="btn-clear-current">Clear Logs</button>
           </div>
           <div id="tab-content" class="list"></div>

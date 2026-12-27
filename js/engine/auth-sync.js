@@ -39,11 +39,13 @@ export async function fetchAuthState() {
 }
 
 export async function signInWithGoogleCredential(credential) {
+  let visitorId = "";
+  try { visitorId = localStorage.getItem("jl_vid") || ""; } catch {}
   const res = await fetch("/api/auth/google", {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ credential }),
+    body: JSON.stringify({ credential, visitorId }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Login failed (${res.status})`);

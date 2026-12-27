@@ -176,6 +176,23 @@ export async function onRequestGoogleLogin(context) {
     };
     const token = await createSessionToken(user, String(env.SESSION_SECRET).trim());
     const isHttps = new URL(request.url).protocol === "https:";
+    // Record verified Google login in compact admin analytics (lazy import avoids circular init order)
+    try {
+      const { recordAnalyticsEvent } = await import("./admin.js");
+      const vid = String(body?.visitorId || "").trim().slice(0, 64);
+      const task = recordAnalyticsEvent(env, {
+        visitorId: vid,
+        event: "login",
+        authUser: user,
+      });
+      if (context?.ctx && typeof context.ctx.waitUntil === "function") {
+        context.ctx.waitUntil(task);
+      } else {
+        await task;
+      }
+    } catch {
+      // Analytics must never break Google login
+    }
     return new Response(JSON.stringify({ ok: true, user }), {
       status: 200,
       headers: {

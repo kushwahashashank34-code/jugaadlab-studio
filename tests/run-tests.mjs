@@ -26,7 +26,7 @@ import {
   getIndiaBuyLinks,
 } from "../js/engine/tools.js";
 import { onRequestCommunity } from "../functions/api/community.js";
-import { onRequestAdmin, logSearchQuery } from "../functions/api/admin.js";
+import { onRequestAdmin, onRequestAnalyticsPing, logSearchQuery } from "../functions/api/admin.js";
 
 let passed = 0;
 async function test(name, fn) {
@@ -489,6 +489,68 @@ await test("Admin API enforces ADMIN_PASSWORD, logs AI searches & returns overvi
   assert.equal(ok.searchLogs.length, 1);
   assert.equal(ok.searchLogs[0].userName, "Rohan");
   assert.ok(!okRaw.includes("PRIVATE_SECRET_DM"), "Private DM leaked to admin!");
+});
+
+await test("Analytics API tracks opens, clamped minutes, verified logins & search counts", async () => {
+  const store = new Map();
+  const env = {
+    ADMIN_PASSWORD: "super-secret-pass-99",
+    GOOGLE_CLIENT_ID: "1234567890.apps.googleusercontent.com",
+    SESSION_SECRET: "session-secret-0123456789",
+    USER_DATA: {
+      async get(k) { return store.has(k) ? store.get(k) : null; },
+      async put(k, v) { store.set(k, v); },
+      async delete(k) { store.delete(k); },
+      async list() { return { keys: [] }; },
+    },
+  };
+  const makePing = (body, cookie = "") =>
+    onRequestAnalyticsPing({
+      request: new Request("https://jugaadlab.pages.dev/api/analytics/ping", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}) },
+        body: JSON.stringify(body),
+      }),
+      env,
+    });
+
+  // 1. Guest open + heartbeat (spoofed 9999s MUST clamp to 180s)
+  assert.equal((await makePing({ visitorId: "v_test_1", event: "open", name: "Aman", city: "Patna", device: "Mobile" })).status, 200);
+  assert.equal((await makePing({ visitorId: "v_test_1", event: "heartbeat", deltaSec: 9999 })).status, 200);
+
+  // 2. Spoofed "login" without valid session cookie must NOT count as logged in
+  await makePing({ visitorId: "v_test_1", event: "login" });
+
+  // 3. Verified Google session cookie counts as logged in
+  const tok = await createSessionToken({ sub: "google_sub_42", email: "priya@gmail.com", name: "Priya", picture: "" }, env.SESSION_SECRET);
+  await makePing({ visitorId: "v_test_2", event: "open", device: "Desktop" }, `jl_session=${tok}`);
+  await makePing({ visitorId: "v_test_2", event: "login", deltaSec: 120 }, `jl_session=${tok}`);
+
+  // 4. Search bumps user's search counter
+  await logSearchQuery(env, { visitorId: "v_test_2", userName: "Priya", city: "Delhi", query: "Smart dustbin code", provider: "groq" });
+
+  // 5. Overview reports exact totals
+  const ov = await onRequestAdmin({
+    request: new Request("https://jugaadlab.pages.dev/api/admin/overview", {
+      method: "GET",
+      headers: { "X-Admin-Password": env.ADMIN_PASSWORD },
+    }),
+    env,
+  });
+  assert.equal(ov.status, 200);
+  const json = await ov.json();
+  assert.equal(json.stats.totalOpens, 2);
+  assert.equal(json.stats.uniqueVisitors, 2);
+  assert.equal(json.stats.loggedInUsers, 1);
+  assert.equal(json.stats.totalLogins, 1);
+  assert.equal(json.stats.totalMinutes, 5); // 180s clamped + 120s = 300s = 5 min
+  const v1 = json.visitors.find((v) => v.visitorId === "v_test_1");
+  assert.equal(v1.totalSeconds, 180);
+  assert.equal(v1.isLoggedIn, false);
+  const v2 = json.visitors.find((v) => v.visitorId === "v_test_2");
+  assert.equal(v2.isLoggedIn, true);
+  assert.equal(v2.email, "priya@gmail.com");
+  assert.equal(v2.searches, 1);
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);

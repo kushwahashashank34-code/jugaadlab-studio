@@ -6,7 +6,7 @@
  */
 
 import { onRequestCommunity } from "./community.js";
-import { onRequestAdmin } from "./admin.js";
+import { onRequestAdmin, onRequestAnalyticsPing } from "./admin.js";
 import {
   onRequestGoogleLogin,
   onRequestMe,
@@ -32,6 +32,10 @@ export async function onRequest(context) {
 
   if (path.startsWith("/api/admin/")) {
     return onRequestAdmin(context);
+  }
+
+  if (path === "/api/analytics/ping") {
+    return onRequestAnalyticsPing(context);
   }
 
   if (path === "/api/auth/google") {

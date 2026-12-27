@@ -13,6 +13,7 @@
 
 import { buildCorsHeaders } from "./health.js";
 import { logSearchQuery } from "./admin.js";
+import { getSessionUser } from "./auth.js";
 
 // Lightweight per-isolate rate limiter (burst + daily bucket).
 // For multi-region strict quotas, bind Cloudflare KV or Turnstile.
@@ -420,11 +421,14 @@ export async function onRequestPost(context) {
   const systemPrompt = typeof body?.systemPrompt === "string" ? body.systemPrompt.slice(0, MAX_SYSTEM_CHARS) : "";
   const history = sanitizeHistory(body?.history);
   const meta = body?.userMeta && typeof body.userMeta === "object" ? body.userMeta : {};
+  const sessionUser = await getSessionUser(request, env).catch(() => null);
   const logQuery = (providerName, modelName) => {
     const task = logSearchQuery(env, {
       userId: meta.userId,
-      userName: meta.name,
+      visitorId: meta.visitorId,
+      userName: meta.name && meta.name !== "Guest" ? meta.name : (sessionUser?.name || "Guest"),
       city: meta.city,
+      authUser: sessionUser,
       query: rawUserMessage || `[Attachment: ${attachments.map((a) => a.name).join(", ")}]`,
       provider: providerName,
       model: modelName,
