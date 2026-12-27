@@ -10,6 +10,7 @@ import {
   compileArduinoSketch,
   resolveBoardProfile,
   translateCompileError,
+  explainWokwiLine,
 } from "../js/engine/wokwi-circuit.js";
 import { computeDiagramLayout, buildSchematicSvg } from "../js/engine/diagram.js";
 import { ensureSimulator, evaluateSimState } from "../js/engine/simulator.js";
@@ -863,6 +864,18 @@ await test("Wokwi Embed protocol client sends commands and streams real serial d
   assert.equal(sent[1].command, "sim:start");
   assert.equal(sent[1].params.firmware, "sketch.hex");
   assert.ok(WOKWI_EMBED_URL.startsWith("https://wokwi.com/"));
+});
+
+await test("Real Wokwi serial output is explained in friendly Hinglish and XSS-safe", () => {
+  assert.match(explainWokwiLine("Moisture: 18%"), /soil dry hai/);
+  assert.match(explainWokwiLine("Moisture: 72%"), /soil theek hai/);
+  assert.match(explainWokwiLine("Hand detected -> LID OPEN"), /Lid khul gayi/);
+  assert.match(explainWokwiLine("Gas=9200 Flame=1 Alarm=1"), /Siren \+ Exhaust Fan ON/);
+  assert.match(explainWokwiLine("Open http://192.168.4.1"), /192\.168\.4\.1/);
+  assert.match(explainWokwiLine("JugaadLab Plant Guard Ready"), /asli chip par code chal raha hai/);
+  const xss = explainWokwiLine("<img src=x onerror=alert(1)> Ready");
+  assert.ok(!xss.includes("<img"));
+  assert.ok(xss.includes("&lt;img"));
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);

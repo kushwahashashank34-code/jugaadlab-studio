@@ -396,6 +396,34 @@ export async function compileArduinoSketch(sketch, profile, fetchImpl = globalTh
   }
 }
 
+const escHtml = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/**
+ * Turn raw Wokwi Serial.print() lines into friendly Hinglish meaning
+ * for the separate "Asli Output — Seedha Samjho" panel. Always XSS-safe.
+ */
+export function explainWokwiLine(line) {
+  const s = String(line || "").trim();
+  if (!s) return "";
+  let m;
+  if ((m = s.match(/Moisture:\s*(\d+)%/))) {
+    const dry = Number(m[1]) < 45;
+    return `🌱 Soil moisture <strong>${escHtml(m[1])}%</strong> — ${dry ? "soil dry hai, Pump ON hoga!" : "soil theek hai, Pump band rahega."}`;
+  }
+  if (/Soil dry -> PUMP ON/i.test(s)) return "💧 Soil dry mila → <strong>Pump Relay 3s ke liye ON</strong> ho gaya!";
+  if (/Soaking pause/i.test(s)) return "⏸ Pump ruk gaya — paani soil me absorb hone de raha hai.";
+  if (/Hand detected -> LID OPEN/i.test(s)) return "🗑 Hath paas aaya → <strong>Dustbin ki Lid khul gayi!</strong>";
+  if (/Clear -> LID CLOSED/i.test(s)) return "🗑 Hath hat gaya → Lid wapas band ho gayi.";
+  if ((m = s.match(/Gas=(\d+).*Alarm=(\d+)/i))) {
+    const on = Number(m[2]) > 0;
+    return `🚨 Gas <strong>${escHtml(m[1])} ppm</strong> — ${on ? "<strong>Siren + Exhaust Fan ON!</strong>" : "Abhi sab safe hai."}`;
+  }
+  if ((m = s.match(/Open http:\/\/\S+/))) return `📶 ESP32 WiFi dashboard ready: <code>${escHtml(m[0])}</code>`;
+  if (/Ready$/i.test(s)) return `✅ <strong>${escHtml(s)}</strong> — asli chip par code chal raha hai.`;
+  if (/^Hello!|^Need Water|^Need Help|^Good/i.test(s)) return `👉 Sign Glove ne gesture samjha: <strong>"${escHtml(s)}"</strong>`;
+  return "";
+}
+
 /**
  * Minimal Wokwi Embed protocol client (MIT, CodeMagic LTD).
  * Communicates over the MessagePort handed over by the iframe.
