@@ -887,3 +887,60 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
   #status-text { display: none; }
   .status-pill { padding: 0 9px; }
 }
+
+/* Virtual Arduino Test Lab */
+.md-code-actions { display: flex; gap: 5px; align-items: center; }
+.md-test-btn { background: var(--accent); color: #fff; font-weight: 700; }
+.md-test-btn:hover { background: var(--accent-hover); }
+.tl-hero {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+  padding: 11px 13px; border-radius: var(--radius-md);
+  background: linear-gradient(135deg, var(--accent-soft), var(--surface));
+  border: 1px solid var(--border);
+}
+.tl-title { font-size: 14.5px; font-weight: 800; }
+.tl-sub { font-size: 11.5px; color: var(--text-muted); margin-top: 3px; line-height: 1.45; }
+.tl-run-btn { font-size: 13px; font-weight: 800; padding: 0 16px; height: 36px; }
+.tl-wiring-head { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 700; }
+.tl-pin-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 7px;
+  font-size: 11px; font-weight: 700; font-family: var(--font-mono);
+  background: var(--surface-2); border: 1px solid var(--border); color: var(--text-muted);
+}
+.tl-pin-chip small { font-size: 9px; opacity: 0.75; }
+.tl-pin-chip.in { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.tl-pin-chip.out, .tl-pin-chip.ok { background: var(--emerald-soft); color: var(--emerald); border-color: transparent; }
+.tl-pin-chip.bad { background: var(--amber-soft); color: var(--amber); border-color: transparent; }
+.tl-editor-wrap { border: 1px solid var(--border-strong); }
+.tl-editor {
+  display: block; width: 100%; min-height: 190px; resize: vertical;
+  border: 0; outline: none; padding: 11px 13px;
+  background: var(--code-bg); color: var(--code-text);
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.55;
+  tab-size: 2; white-space: pre; overflow-x: auto;
+}
+.tl-badge {
+  padding: 10px 12px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 800;
+  border: 1px solid transparent;
+}
+.tl-badge.pass { background: var(--emerald-soft); color: var(--emerald); border-color: var(--emerald); }
+.tl-badge.warn { background: var(--amber-soft); color: var(--amber); border-color: var(--amber); }
+.tl-badge.err { background: var(--rose-soft); color: var(--rose); border-color: var(--rose); }
+.tl-idle { background: var(--surface-2); border-style: dashed; }
+.tl-serial { max-height: 132px; }
+.tl-issue {
+  font-size: 12px; line-height: 1.5; padding: 8px 10px; border-radius: 7px;
+  margin-bottom: 6px; background: var(--surface-2);
+}
+.tl-issue.err { background: var(--rose-soft); color: var(--rose); }
+.tl-issue.warn { background: var(--amber-soft); color: var(--amber); }
+.tl-issue:last-child { margin-bottom: 0; }
+.tl-errors { border-left: 3px solid var(--rose); }
+.tl-warns { border-left: 3px solid var(--amber); }
+.tl-viva { font-size: 12.5px; padding: 7px 0; border-bottom: 1px dashed var(--border); }
+.tl-viva:last-child { border-bottom: 0; }
+.tl-viva summary { cursor: pointer; font-weight: 700; }
+@media (max-width: 560px) {
+  .tl-hero { flex-direction: column; gap: 5px; }
+  .tl-editor { font-size: 11.5px; min-height: 160px; }
+}

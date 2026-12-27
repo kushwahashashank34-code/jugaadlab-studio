@@ -1,8 +1,9 @@
 /**
  * JugaadLab Studio v2 — Main Application Controller
  * Clean ES Module architecture with truthful /api/health probe,
- * voice input, search, JSON backup/restore, 6-tab engineering workbench,
- * live sensor simulator + canvas oscilloscope, safety analyzer & printable PDF report.
+ * voice input, search, JSON backup/restore, 7-tab engineering workbench,
+ * live sensor simulator + canvas oscilloscope, real Virtual Arduino Test Lab,
+ * safety analyzer & printable PDF report.
  */
 
 import { PARTS_CATALOG, DEFAULT_OWNED_PARTS } from "./data/parts.js";
@@ -12,6 +13,7 @@ import { analyzeCircuitSafety } from "./engine/validator.js";
 import { renderMarkdown, escapeHtml } from "./engine/markdown.js";
 import { buildSchematicSvg, WIRE_COLORS, downloadSvgFile, downloadPngFromSvg } from "./engine/diagram.js";
 import { ensureSimulator, evaluateSimState, drawOscilloscope } from "./engine/simulator.js";
+import { runVirtualSketch, derivePinMap, autoFixSketch } from "./engine/virtual-runner.js";
 import {
   detectSimScene,
   getSceneControls,
@@ -143,6 +145,7 @@ const state = {
   busy: false,
   pendingAttachments: [],
   sim: { value: 650, secondaryOk: true, samples: [], logs: [] },
+  testLab: { result: null, code: "", originalCode: "", bpId: null, threadId: null, sensor: null, guard: null },
   toastTimer: null,
 };
 state.activeThreadId = state.threads[0].id;
@@ -633,6 +636,217 @@ function syncSimToBlueprint(bp) {
   };
 }
 
+// ────────────────────────── Virtual Arduino Test Lab ──────────────────────────
+
+function ensureTestLabForBlueprint(bp) {
+  if (!bp) return;
+  bp.simulator = ensureSimulator(bp);
+  const sim = bp.simulator;
+  const threadId = getActiveThread()?.id || "";
+  if (state.testLab.bpId !== bp.id || state.testLab.threadId !== threadId) {
+    const sameSim = state.sim.bpId === bp.id;
+    state.testLab = {
+      bpId: bp.id,
+      threadId,
+      code: bp.code || "",
+      originalCode: bp.code || "",
+      sensor: sameSim ? state.sim.value : sim.initial,
+      guard: sameSim ? state.sim.secondaryOk !== false : sim.secondaryInitial !== false,
+      triggered: false,
+      result: null,
+    };
+  }
+  if (state.testLab.sensor === null || state.testLab.sensor === undefined) state.testLab.sensor = sim.initial;
+  if (state.testLab.guard === null || state.testLab.guard === undefined) state.testLab.guard = sim.secondaryInitial !== false;
+}
+
+function findThresholdConstant(code, threshold) {
+  const re = /\b(?:const\s+)?(?:int|long|unsigned\s+long|float)\s+([A-Za-z_]\w*)\s*=\s*(\d+(?:\.\d+)?)\s*;/g;
+  let best = null;
+  let m;
+  while ((m = re.exec(String(code || "")))) {
+    const val = Number(m[2]);
+    if (!Number.isFinite(val) || val <= 0) continue;
+    const ratio = Math.abs(val - threshold) / Math.max(1, Math.max(val, threshold));
+    if (!best || ratio < best.ratio) best = { name: m[1], value: m[2], ratio, whole: m[0] };
+  }
+  return best && best.ratio < 0.45 ? best : null;
+}
+
+function testLabSensorTargets(bp) {
+  const sim = bp.simulator || ensureSimulator(bp);
+  const span = Math.max(1, Number(sim.max) - Number(sim.min));
+  const edge = Math.max(1, Math.round(span * 0.1));
+  return {
+    trigger: sim.compare === "lt" ? Number(sim.min) + edge : Number(sim.max) - edge,
+    normal: sim.compare === "lt" ? Number(sim.max) - edge : Number(sim.min) + edge,
+  };
+}
+
+function syncTestLabToSimAndStage(bp, result) {
+  const sim = bp.simulator || ensureSimulator(bp);
+  const stamp = new Date().toLocaleTimeString();
+  state.sim.bpId = bp.id;
+  state.sim.value = state.testLab.sensor;
+  state.sim.secondaryOk = state.testLab.guard;
+  state.sim.samples = [...state.sim.samples.slice(-23), state.testLab.sensor];
+  state.sim.logs.push(`[${stamp}] Virtual Lab: ${result.badge}`);
+  if (result.serial.length) state.sim.logs.push(`[${stamp}] Serial: ${result.serial.slice(-3).join(" | ").slice(0, 120)}`);
+  if (state.sim.logs.length > 30) state.sim.logs = state.sim.logs.slice(-30);
+
+  const st = state.stageState;
+  const out = result.outputs || {};
+  if (st) {
+    if (out.servoAngle !== null) {
+      st.autoDemo = false;
+      st.lidManual = true;
+      st.lidTargetOpen = out.servoAngle > 50;
+    }
+    if (out.relayOn) st.driving = true;
+    if (out.ledOn) { st.lightsOn = true; st.nightMode = true; }
+    if (out.buzzerOn) st.voiceBurst = Math.max(st.voiceBurst || 0, 18);
+  }
+  return sim;
+}
+
+function runTestLab(codeOverride = null) {
+  const thread = getActiveThread();
+  const bp = thread?.blueprint;
+  if (!bp) return;
+  ensureTestLabForBlueprint(bp);
+  const code = codeOverride === null ? String(state.testLab.code || bp.code || "") : String(codeOverride);
+  state.testLab.code = code;
+  bp.code = code; // Code tab, downloads & PDF now use the exact tested sketch
+  const pinMap = derivePinMap(bp);
+  const result = runVirtualSketch(code, {
+    blueprint: bp,
+    pinMap,
+    sensorValue: state.testLab.sensor,
+    sensorThreshold: bp.simulator.threshold,
+    guardOk: state.testLab.guard,
+  });
+  state.testLab.result = result;
+  syncTestLabToSimAndStage(bp, result);
+  persist();
+  renderWorkbench();
+  showToast(result.passed ? "✅ Virtual Test Passed!" : result.ok ? "⚠️ Test chal gaya — warnings check karo" : "❌ Code error — Hinglish tip dekho");
+}
+
+function loadCodeIntoTestLab(code, { toast = true } = {}) {
+  const thread = getActiveThread();
+  if (!thread) return;
+  if (!thread.blueprint) {
+    thread.blueprint = buildCustomBlueprint(thread.title);
+    syncSimToBlueprint(thread.blueprint);
+  }
+  const bp = thread.blueprint;
+  ensureTestLabForBlueprint(bp);
+  state.workbenchOpen = true;
+  state.activeTab = "testlab";
+  state.testLab.code = String(code || "");
+  state.testLab.originalCode = state.testLab.code;
+  runTestLab(state.testLab.code);
+  const body = $("wb-body");
+  if (body) body.scrollTop = 0;
+  if (toast) showToast("Code Virtual Test Lab me load ho gaya — Run karke dekho! 🧪");
+}
+
+function renderTestLabTab(bp) {
+  ensureTestLabForBlueprint(bp);
+  const sim = bp.simulator;
+  const tl = state.testLab;
+  const pinMap = derivePinMap(bp);
+  const r = tl.result;
+  const thresholdConst = findThresholdConstant(tl.code, sim.threshold);
+
+  const wiredChips = [...pinMap.byPin.entries()].map(([pin, info]) => {
+    const isOut = info.outputs.length > 0;
+    return `<span class="tl-pin-chip ${isOut ? "out" : "in"}" title="${escapeHtml([...info.inputs, ...info.outputs].join(" · "))}">${escapeHtml(pin)} <small>${escapeHtml(isOut ? "OUT" : "IN")}</small></span>`;
+  }).join("");
+
+  const out = r?.outputs || {};
+  const outputsHtml = `
+    <div class="sim-outputs tl-board">
+      <div class="hw-tile"><span class="hw-lamp ${out.ledOn ? "on-led" : ""}"></span><span>LED / Indicator <strong>${out.ledOn ? "ON" : "OFF"}</strong></span></div>
+      <div class="hw-tile"><span class="hw-lamp ${out.relayOn ? "on-relay" : ""}"></span><span>Relay / Pump / Motor <strong>${out.relayOn ? "ON" : "OFF"}</strong></span></div>
+      <div class="hw-tile"><span class="hw-lamp ${out.buzzerOn ? "on-buzzer" : ""}"></span><span>Buzzer / Alarm <strong>${out.buzzerOn ? "BEEP" : "OFF"}</strong></span></div>
+      <div class="hw-tile"><span class="hw-lamp ${out.servoAngle !== null ? "on-relay" : ""}"></span><span>Servo Angle <strong>${out.servoAngle !== null ? `${Math.round(out.servoAngle)}°` : "—"}</strong></span></div>
+    </div>`;
+
+  const resultHtml = !r ? `
+    <div class="card tl-idle">
+      <div style="font-size:13px;font-weight:700">👆 Code edit karke <strong>▶ Run Code</strong> dabao</div>
+      <div class="muted-note" style="margin:4px 0 0">Pins Diagram se auto-jude hue hain. Ye asli <code>setup()</code> aur <code>loop()</code> chalata hai — sirf cartoon animation nahi!</div>
+    </div>` : `
+    <div class="tl-badge ${r.passed ? "pass" : r.ok ? "warn" : "err"}">${escapeHtml(r.badge)}</div>
+    ${outputsHtml}
+    <div class="card" style="padding:10px 12px">
+      <div class="card-title" style="margin-bottom:6px"><span>🖥 Serial Monitor (Asli Serial.print Output)</span><span class="badge blue">${r.loops} loops · ${r.virtualMs}ms virtual</span></div>
+      <div class="serial-log tl-serial">${r.serial.length ? r.serial.slice(-24).map((l) => escapeHtml(l)).join("<br/>") : `<span style="color:#94a3b8">Serial Monitor khaali hai — Serial.println("...") likho.</span>`}</div>
+    </div>
+    ${r.errors.length ? `<div class="card tl-errors"><div class="card-title">🛑 ${r.errors.length} Code Error — Hinglish Fix Tip</div>
+      ${r.errors.map((e) => `<div class="tl-issue err"><strong>Line ${escapeHtml(e.line)}: ${escapeHtml(e.title)}</strong><div>${escapeHtml(e.tip)}</div></div>`).join("")}
+    </div>` : ""}
+    ${r.warnings.length ? `<div class="card tl-warns"><div class="card-title">⚠️ Warnings (Exhibition se pehle check karo)</div>
+      ${r.warnings.slice(0, 6).map((w) => `<div class="tl-issue warn">${escapeHtml(w)}</div>`).join("")}
+    </div>` : ""}
+    ${r.autoFix ? `<div class="card success"><div class="card-title">✨ Auto-Fix Ready</div>
+      <ul class="list-clean">${r.autoFix.changes.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul>
+      <button type="button" class="pill-btn accent" id="btn-tl-autofix">✨ Auto-Fix Code (1 Tap)</button>
+    </div>` : ""}
+    ${r.pinChecks.length ? `<div class="card" style="padding:10px 12px"><div class="card-title" style="margin-bottom:6px"><span>🔌 Pin Check (Diagram ↔ Code)</span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">${r.pinChecks.map((p) => `<span class="tl-pin-chip ${p.status === "ok" ? "ok" : "bad"}" title="${escapeHtml(p.tip)}">${escapeHtml(p.pin)} ${escapeHtml(p.label)} ${p.status === "ok" ? "✓" : "⚠"}</span>`).join("")}</div>
+    </div>` : ""}
+    ${r.vivaQuestions.length ? `<div class="card"><div class="card-title">🎤 Code-Based Viva (Pass hone par unlock)</div>
+      ${r.vivaQuestions.map((q, i) => `<details class="tl-viva"><summary>Q${i + 1}. ${escapeHtml(q.question)}</summary><div class="muted-note" style="margin:5px 0 0">A: ${escapeHtml(q.answer)}</div></details>`).join("")}
+    </div>` : ""}
+    <div style="display:flex;gap:7px;flex-wrap:wrap">
+      <button type="button" class="pill-btn accent" id="btn-tl-open-sim">🎬 Live Sim me dekho</button>
+      <button type="button" class="pill-btn" id="btn-tl-copy-code">📋 Tested Code Copy</button>
+      <button type="button" class="pill-btn" id="btn-tl-dl-code">⬇ Tested Code File</button>
+      <button type="button" class="pill-btn" id="btn-tl-open-brief">📄 Viva / PDF</button>
+    </div>`;
+
+  return `
+    <div class="tl-hero">
+      <div>
+        <div class="tl-title">🧪 Virtual Test Lab — Asli Code Run karo</div>
+        <div class="tl-sub">Pins Diagram se auto-connected hain. Sensor badlo → <strong>▶ Run Code</strong> → dekho LED/Servo/Serial me kya hua!</div>
+      </div>
+      <span class="badge ${r?.passed ? "ok" : "blue"}">${escapeHtml((bp.codeLanguage || "cpp").toUpperCase())}</span>
+    </div>
+    <div style="display:flex;gap:7px;flex-wrap:wrap">
+      <button type="button" class="pill-btn accent tl-run-btn" id="btn-tl-run">▶ Run Code</button>
+      ${r?.autoFix ? `<button type="button" class="pill-btn" id="btn-tl-autofix">✨ Auto-Fix Code</button>` : ""}
+      <button type="button" class="pill-btn" id="btn-tl-reset">↺ Reset to Project Code</button>
+    </div>
+    <div class="card" style="padding:10px 12px">
+      <div class="tl-wiring-head"><span>🔌 Auto-Wired Pins</span><span class="muted-note" style="margin:0">Bina wire drag kiye</span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px">${wiredChips || `<span class="muted-note">Diagram se pins nahi mile — code me pin number likho.</span>`}</div>
+    </div>
+    <div class="md-code-wrap tl-editor-wrap" style="margin:0">
+      <div class="md-code-head"><span>✏️ Editable Sketch (setup / loop)</span><span>Auto-save on Run</span></div>
+      <textarea id="testlab-code" class="tl-editor" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" rows="12">${escapeHtml(tl.code || bp.code || "")}</textarea>
+    </div>
+    <div class="card">
+      <div class="card-title"><span>🎛 Sensor Input (Live)</span><span class="badge blue" id="tl-sensor-val">${escapeHtml(tl.sensor)}${escapeHtml(sim.unit || "")}</span></div>
+      <input type="range" class="sim-slider" id="testlab-sensor" min="${escapeHtml(sim.min)}" max="${escapeHtml(sim.max)}" value="${escapeHtml(tl.sensor)}" />
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-soft)">
+        <span>${escapeHtml(sim.min)}</span><span>Threshold: ${escapeHtml(sim.threshold)}</span><span>${escapeHtml(sim.max)}</span>
+      </div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px">
+        <button type="button" class="pill-btn accent" id="btn-tl-trigger">⚡ ${tl.triggered ? "Normal Wala Haal" : "Trigger Test (1-Tap)"}</button>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer">
+          <input type="checkbox" id="testlab-guard" ${tl.guard ? "checked" : ""} /> ${escapeHtml(sim.secondaryLabel || "Safety Guard OK")}
+        </label>
+      </div>
+      ${thresholdConst ? `<div class="code-explain-box" style="margin-top:8px">🔗 <code>${escapeHtml(thresholdConst.name)} = ${escapeHtml(thresholdConst.value)}</code> ↔ Live Sim threshold <strong>${escapeHtml(sim.threshold)}</strong>
+        <button type="button" class="pill-btn" style="margin-left:6px;padding:3px 8px;font-size:11px" id="btn-tl-sync-threshold" data-const-name="${escapeHtml(thresholdConst.name)}" data-threshold="${escapeHtml(sim.threshold)}">Sync karo</button>
+      </div>` : ""}
+    </div>
+    ${resultHtml}`;
+}
+
 function stopStageLoop() {
   if (state.stageRaf) {
     cancelAnimationFrame(state.stageRaf);
@@ -860,6 +1074,11 @@ function renderWorkbench() {
     return;
   }
 
+  if (state.activeTab === "testlab") {
+    body.innerHTML = renderTestLabTab(bp);
+    return;
+  }
+
   if (state.activeTab === "safety") {
     const audit = analyzeCircuitSafety(bp);
     const ringColor = audit.score >= 85 ? "#10b981" : audit.score >= 65 ? "#f59e0b" : "#f43f5e";
@@ -902,6 +1121,7 @@ function renderWorkbench() {
         <div class="md-code-head">
           <span>${escapeHtml((bp.codeLanguage || "cpp").toUpperCase())} — Tap any line to learn!</span>
           <div style="display:flex;gap:5px">
+            <button type="button" class="md-copy-btn md-test-btn" id="btn-code-testlab">▶ Test This Code</button>
             <button type="button" class="md-copy-btn" id="btn-dl-code-file">⬇ File</button>
             <button type="button" class="md-copy-btn" id="btn-copy-bp-code">Copy</button>
           </div>
@@ -1516,6 +1736,12 @@ function bindEvents() {
     if (copyBtn) {
       const codeEl = copyBtn.closest(".md-code-wrap")?.querySelector("code");
       if (codeEl) copyText(codeEl.textContent || "", "Code copied!");
+      return;
+    }
+    const testBtn = e.target.closest("[data-test-code]");
+    if (testBtn) {
+      const codeEl = testBtn.closest(".md-code-wrap")?.querySelector("code");
+      if (codeEl) loadCodeIntoTestLab(codeEl.textContent || "");
     }
   });
 
@@ -1534,6 +1760,68 @@ function bindEvents() {
   $("wb-body").addEventListener("click", async (e) => {
     const bp = getActiveThread().blueprint;
     if (!bp) return;
+    // ── Virtual Test Lab actions ──
+    if (e.target.closest("#btn-tl-run")) { runTestLab(); return; }
+    if (e.target.closest("#btn-tl-autofix")) {
+      ensureTestLabForBlueprint(bp);
+      const fix = autoFixSketch(state.testLab.code || bp.code || "", bp);
+      if (!fix.changes.length) return showToast("Auto-Fix ke liye koi issue nahi mila!");
+      state.testLab.code = fix.code;
+      runTestLab(fix.code);
+      showToast("✨ Auto-Fix applied — ab Run karke result dekho!");
+      return;
+    }
+    if (e.target.closest("#btn-tl-reset")) {
+      ensureTestLabForBlueprint(bp);
+      state.testLab.code = state.testLab.originalCode || bp.code || "";
+      runTestLab(state.testLab.code);
+      return;
+    }
+    if (e.target.closest("#btn-tl-trigger")) {
+      ensureTestLabForBlueprint(bp);
+      const targets = testLabSensorTargets(bp);
+      state.testLab.triggered = !state.testLab.triggered;
+      state.testLab.sensor = state.testLab.triggered ? targets.trigger : targets.normal;
+      runTestLab();
+      return;
+    }
+    if (e.target.closest("#btn-tl-open-sim")) {
+      ensureTestLabForBlueprint(bp);
+      state.sim.value = state.testLab.sensor;
+      state.sim.secondaryOk = state.testLab.guard;
+      state.sim.bpId = bp.id;
+      state.activeTab = "sim";
+      renderWorkbench();
+      showToast("Live Sim me wahi sensor value set kar diya! 🎬");
+      return;
+    }
+    if (e.target.closest("#btn-tl-copy-code")) return copyText(state.testLab.code || bp.code || "", "Tested code copied!");
+    if (e.target.closest("#btn-tl-dl-code")) {
+      const fname = downloadCodeFile(state.testLab.code || bp.code || "", bp.title, bp.codeLanguage);
+      showToast(`Downloaded ${fname}!`);
+      return;
+    }
+    if (e.target.closest("#btn-tl-open-brief")) { state.activeTab = "brief"; renderWorkbench(); return; }
+    const syncBtn = e.target.closest("#btn-tl-sync-threshold");
+    if (syncBtn) {
+      ensureTestLabForBlueprint(bp);
+      const name = syncBtn.dataset.constName;
+      const val = syncBtn.dataset.threshold;
+      if (!name || val === undefined) return;
+      const re = new RegExp(`(\\b${name}\\s*=\\s*)\\d+(?:\\.\\d+)?`);
+      const next = (state.testLab.code || bp.code || "").replace(re, `$1${val}`);
+      if (next !== state.testLab.code) {
+        state.testLab.code = next;
+        runTestLab(next);
+        showToast(`${name} = ${val} set karke code dobara test kar liya! 🔗`);
+      }
+      return;
+    }
+    if (e.target.closest("#btn-code-testlab")) {
+      state.activeTab = "testlab";
+      loadCodeIntoTestLab(bp.code || "", { toast: false });
+      return;
+    }
     if (e.target.closest("#btn-copy-shoplist")) return copyText(buildShopListText(bp, state.ownedPartIds), "WhatsApp shop list copied!");
     if (e.target.closest("#btn-wb-kit")) { renderKitModal(); $("kit-modal").classList.remove("hidden"); return; }
     if (e.target.closest("#btn-copy-bp-code")) return copyText(bp.code || "", "Source code copied!");
@@ -1702,6 +1990,19 @@ function bindEvents() {
   $("wb-body").addEventListener("input", (e) => {
     const bp = getActiveThread().blueprint;
     if (!bp) return;
+    if (e.target.id === "testlab-code") {
+      ensureTestLabForBlueprint(bp);
+      state.testLab.code = e.target.value;
+      return; // No re-render on keystroke: keeps typing buttery-smooth on mobile
+    }
+    if (e.target.id === "testlab-sensor") {
+      ensureTestLabForBlueprint(bp);
+      const val = Number(e.target.value);
+      state.testLab.sensor = val;
+      const badge = $("tl-sensor-val");
+      if (badge) badge.textContent = `${val}${bp.simulator.unit || ""}`;
+      return;
+    }
     if (e.target.id === "wb-budget-slider") {
       state.budgetLimit = Number(e.target.value);
       const missing = Number(e.target.dataset.missing || 0);
@@ -1726,6 +2027,12 @@ function bindEvents() {
 
   $("wb-body").addEventListener("change", (e) => {
     const thread = getActiveThread();
+    if (e.target.id === "testlab-guard") {
+      ensureTestLabForBlueprint(thread.blueprint);
+      state.testLab.guard = e.target.checked;
+      runTestLab();
+      return;
+    }
     if (e.target.id === "sim-sec-toggle") {
       state.sim.secondaryOk = e.target.checked;
       state.sim.logs.push(`[${new Date().toLocaleTimeString()}] safetySwitch=${state.sim.secondaryOk}`);

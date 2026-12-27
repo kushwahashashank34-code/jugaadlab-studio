@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { isPartOwned, calculateBom, detectBlueprintId, buildCustomBlueprint, runOfflineMentor } from "../js/engine/matcher.js";
 import { analyzeCircuitSafety } from "../js/engine/validator.js";
 import { renderMarkdown } from "../js/engine/markdown.js";
+import { isArduinoSketch, normalizePin, derivePinMap, autoFixSketch, runVirtualSketch } from "../js/engine/virtual-runner.js";
 import { computeDiagramLayout, buildSchematicSvg } from "../js/engine/diagram.js";
 import { ensureSimulator, evaluateSimState } from "../js/engine/simulator.js";
 import { detectSimScene, describeGloveGesture } from "../js/engine/sim-stage.js";
@@ -644,6 +645,101 @@ await test("Super Admin v2: config broadcast, feature flags, bans, AI health, so
   // Full export excludes private DMs
   const expText = await (await onRequestAdmin({ request: new Request("https://jugaadlab.pages.dev/api/admin/export", { headers: hdrs }), env })).text();
   assert.ok(!expText.includes("NEVER_LEAK_DM_99"));
+});
+
+await test("Virtual Lab detects real Arduino C++ sketches and rejects Python/JS", () => {
+  assert.equal(isArduinoSketch("void setup() { pinMode(13, OUTPUT); }\nvoid loop() {}"), true);
+  assert.equal(isArduinoSketch("import time\nprint('hi')"), false);
+  assert.equal(isArduinoSketch("const x = async () => {};"), false);
+});
+
+await test("Auto-wiring derives exact MCU pins from blueprint diagram", () => {
+  assert.equal(normalizePin("14"), "A0");
+  assert.equal(normalizePin("GPIO34"), "D34");
+  const pm = derivePinMap(BLUEPRINTS["smart-dustbin"]);
+  assert.equal(pm.trigPin, "D9");
+  assert.equal(pm.echoPin, "D10");
+  assert.ok(pm.outputs.some((o) => o.pin === "D6" && /servo/i.test(o.label)));
+  assert.equal(pm.codePinConstants.PIN_SERVO, "D6");
+});
+
+await test("Virtual Lab actually runs setup()/loop(), constants, Serial and sensor slider", () => {
+  const code = `const int LED = 13;
+void setup() { pinMode(LED, OUTPUT); Serial.begin(9600); Serial.println("READY"); }
+void loop() { int v = analogRead(A0); if (v > 600) digitalWrite(LED, HIGH); Serial.println(v); }`;
+  const r = runVirtualSketch(code, { sensorValue: 777 });
+  assert.equal(r.ok, true);
+  assert.equal(r.passed, true);
+  assert.equal(r.loops, 28);
+  assert.equal(r.serial[0], "READY");
+  assert.ok(r.serial.includes("777"));
+  assert.equal(r.pins.D13.value, 1);
+});
+
+await test("Hardware-faithful pinMode check + Auto-Fix gives Hinglish explanation", () => {
+  const bad = `void setup() { Serial.println("Boot"); }\nvoid loop() { digitalWrite(13, HIGH); }`;
+  const r = runVirtualSketch(bad);
+  assert.equal(r.ok, true);
+  assert.equal(r.passed, false);
+  assert.ok(r.warnings.some((w) => /pinMode\(D13, OUTPUT\)/i.test(w)));
+  assert.ok(r.autoFix.changes.some((c) => /pinMode\(OUTPUT\)/i.test(c)));
+  const fixed = runVirtualSketch(r.autoFix.code);
+  assert.equal(fixed.passed, true);
+  assert.equal(fixed.pins.D13.value, 1);
+});
+
+await test("Missing semicolon shows Hinglish syntax tip and Auto-Fix repairs it", () => {
+  const bad = `void setup(){ pinMode(13, OUTPUT)\n digitalWrite(13, HIGH); Serial.println("ON"); }\nvoid loop(){}`;
+  const r = runVirtualSketch(bad);
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => /semicolon/i.test(e.title) && /;/i.test(e.tip)));
+  assert.ok(r.autoFix);
+  assert.equal(runVirtualSketch(r.autoFix.code).passed, true);
+});
+
+await test("Infinite loop is stopped by step budget with Hinglish tip", () => {
+  const r = runVirtualSketch("void setup(){}\nvoid loop(){ while(true){} }");
+  assert.equal(r.ok, false);
+  assert.ok(r.errors.some((e) => /Infinite Loop|too long/i.test(e.title)));
+  assert.ok(/loop/i.test(r.errors[0].tip));
+});
+
+await test("Every built-in C++ blueprint runs & passes virtual test with auto-wiring", () => {
+  const cppIds = Object.keys(BLUEPRINTS).filter((id) => BLUEPRINTS[id].codeLanguage === "cpp");
+  assert.ok(cppIds.length >= 6);
+  for (const id of cppIds) {
+    const bp = BLUEPRINTS[id];
+    const pinMap = derivePinMap(bp);
+    const r = runVirtualSketch(bp.code, { blueprint: bp, pinMap, sensorValue: bp.simulator.initial, guardOk: true });
+    assert.equal(r.ok, true, `${id}: ${JSON.stringify(r.errors)}`);
+    assert.equal(r.passed, true, `${id}: ${JSON.stringify(r.warnings)}`);
+    assert.ok(r.badge.includes("Virtual Test Passed"));
+    assert.equal(r.vivaQuestions.length, 2, `${id} should unlock 2 code-based Viva questions`);
+  }
+});
+
+await test("Auto-Fix corrects a wrong PIN_* constant using blueprint wiring", () => {
+  const bp = BLUEPRINTS["smart-dustbin"];
+  const pinMap = derivePinMap(bp);
+  const bad = bp.code.replace("const int PIN_SERVO = 6;", "const int PIN_SERVO = 7;");
+  const before = runVirtualSketch(bad, { blueprint: bp, pinMap, sensorValue: 18 });
+  assert.ok(before.autoFix.changes.some((c) => /PIN_SERVO/.test(c)));
+  const after = runVirtualSketch(before.autoFix.code, { blueprint: bp, pinMap, sensorValue: 18 });
+  assert.equal(after.ok, true);
+  assert.ok(!after.warnings.some((w) => /Pin D6 .* use nahi hua/.test(w)));
+});
+
+await test("Virtual Lab never evals arbitrary JS and markdown exposes safe Test button", () => {
+  const evil = `void setup(){ Serial.println("<img src=x onerror=alert(1)>"); }\nvoid loop(){}`;
+  const r = runVirtualSketch(evil);
+  assert.equal(r.ok, true);
+  assert.ok(r.serial[0].includes("<img src=x onerror=alert(1)>"));
+  const html = renderMarkdown("```cpp\n" + evil + "\n```");
+  assert.ok(html.includes("data-test-code=\"1\""));
+  assert.ok(html.includes("&lt;img src=x onerror=alert(1)&gt;"));
+  assert.ok(!html.includes("<img src=x"));
+  const pyHtml = renderMarkdown("```python\nprint('hi')\n```");
+  assert.ok(!pyHtml.includes("data-test-code"));
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);

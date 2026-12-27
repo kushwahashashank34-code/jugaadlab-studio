@@ -10,6 +10,8 @@
  * Everything is HTML-escaped BEFORE formatting — 0 XSS risk.
  */
 
+import { isArduinoSketch } from "./virtual-runner.js";
+
 export function escapeHtml(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -91,7 +93,10 @@ export function renderMarkdown(markdownText) {
   const withPlaceholders = input.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
     const safeLang = escapeHtml((lang || "text").toLowerCase());
     const safeCode = escapeHtml(code.replace(/\n$/, ""));
-    const html = `<div class="md-code-wrap"><div class="md-code-head"><span>${safeLang}</span><button type="button" class="md-copy-btn" data-copy-code="1">Copy</button></div><pre class="md-pre"><code>${safeCode}</code></pre></div>`;
+    const testBtn = isArduinoSketch(code)
+      ? `<button type="button" class="md-copy-btn md-test-btn" data-test-code="1">▶ Test This Code</button>`
+      : "";
+    const html = `<div class="md-code-wrap"><div class="md-code-head"><span>${safeLang}</span><div class="md-code-actions">${testBtn}<button type="button" class="md-copy-btn" data-copy-code="1">Copy</button></div></div><pre class="md-pre"><code>${safeCode}</code></pre></div>`;
     const idx = codeBlocks.push(html) - 1;
     return `\n\u0000BLOCK${idx}\u0000\n`;
   });
