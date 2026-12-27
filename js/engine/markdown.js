@@ -94,7 +94,7 @@ export function renderMarkdown(markdownText) {
     const safeLang = escapeHtml((lang || "text").toLowerCase());
     const safeCode = escapeHtml(code.replace(/\n$/, ""));
     const testBtn = isArduinoSketch(code)
-      ? `<button type="button" class="md-copy-btn md-test-btn" data-test-code="1">▶ Test This Code</button>`
+      ? `<button type="button" class="md-copy-btn md-test-btn" data-test-code="1">🔌 Real Circuit me Run</button>`
       : "";
     const html = `<div class="md-code-wrap"><div class="md-code-head"><span>${safeLang}</span><div class="md-code-actions">${testBtn}<button type="button" class="md-copy-btn" data-copy-code="1">Copy</button></div></div><pre class="md-pre"><code>${safeCode}</code></pre></div>`;
     const idx = codeBlocks.push(html) - 1;

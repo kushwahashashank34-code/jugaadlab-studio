@@ -1483,7 +1483,7 @@ export function runVirtualSketch(code, options = {}) {
     if (!errors.length) errors.push({
       line: 1,
       title: "Arduino C++ sketch nahi mila",
-      tip: "Virtual Test Lab me setup() aur loop() wala Arduino/ESP32 C++ code daalo. Python/JS code yahan nahi chalega.",
+      tip: "Asli Circuit Lab / Offline Quick Check me setup() aur loop() wala Arduino/ESP32 C++ code daalo. Python/JS code yahan nahi chalega.",
       fix: null,
     });
     return {

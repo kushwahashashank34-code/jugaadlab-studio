@@ -38,6 +38,7 @@ npx wrangler pages dev .         # Local server with /api/health & /api/chat
 - **Word-boundary Lab Inventory matching** (fixes `"led"` falsely matching `"OLED"` and `"controlled"`)
 - **₹ INR BOM Budget Calculator + WhatsApp-ready Shop List copy**
 - **Auto-layout interactive SVG schematic** (dynamic height prevents 3+ module overlap; click any module to trace wires; SVG & 2× PNG download)
+- **🔌 Asli Circuit Lab (Real Wokwi Hardware Simulation)** — auto-builds a real `diagram.json` with real Wokwi parts and pin-to-pin wires from every blueprint, compiles the exact sketch with Wokwi's compiler (`hexi.wokwi.com`) into real AVR HEX / ESP32 firmware, embeds the live Wokwi simulator, streams real Serial Monitor output, and offers 1-Tap "Alert Test" that changes a real component value (potentiometer / HC-SR04 distance / MQ-2 ppm). Includes Pause/Restart, `diagram.json` + `sketch.ino` downloads, Hinglish compile-error tips, Auto-Fix, and an offline Quick Check fallback.
 - **Live Virtual Circuit Simulator** (0.96" OLED mockup, LED/Relay/Buzzer/Servo outputs, live Canvas Oscilloscope + Serial Monitor)
 - **Automated Electrical & Pin Conflict Analyzer** (0–100 Safety Score checking 3.3V vs 5V ESP32 logic, duplicate pins, ADC2/Wi-Fi clashes, D0/D1 UART trap, Common GND, and blocking `delay()`)
 - **XSS-safe Markdown renderer** (fenced code blocks, copy buttons, headings, lists, links)

@@ -15,6 +15,13 @@ import { buildSchematicSvg, WIRE_COLORS, downloadSvgFile, downloadPngFromSvg } f
 import { ensureSimulator, evaluateSimState, drawOscilloscope } from "./engine/simulator.js";
 import { runVirtualSketch, derivePinMap, autoFixSketch } from "./engine/virtual-runner.js";
 import {
+  WOKWI_EMBED_URL,
+  WokwiEmbedClient,
+  buildWokwiDiagram,
+  compileArduinoSketch,
+  resolveBoardProfile,
+} from "./engine/wokwi-circuit.js";
+import {
   detectSimScene,
   getSceneControls,
   createInitialStageState,
@@ -145,7 +152,11 @@ const state = {
   busy: false,
   pendingAttachments: [],
   sim: { value: 650, secondaryOk: true, samples: [], logs: [] },
-  testLab: { result: null, code: "", originalCode: "", bpId: null, threadId: null, sensor: null, guard: null },
+  testLab: {
+    result: null, code: "", originalCode: "", bpId: null, threadId: null, sensor: null, guard: null,
+    status: "idle", compile: null, serial: [], sensorMode: "normal", circuit: null, pendingRun: null,
+  },
+  wokwi: null,
   toastTimer: null,
 };
 state.activeThreadId = state.threads[0].id;
@@ -646,6 +657,7 @@ function ensureTestLabForBlueprint(bp) {
   if (state.testLab.bpId !== bp.id || state.testLab.threadId !== threadId) {
     const sameSim = state.sim.bpId === bp.id;
     state.testLab = {
+      ...state.testLab,
       bpId: bp.id,
       threadId,
       code: bp.code || "",
@@ -654,6 +666,12 @@ function ensureTestLabForBlueprint(bp) {
       guard: sameSim ? state.sim.secondaryOk !== false : sim.secondaryInitial !== false,
       triggered: false,
       result: null,
+      status: "idle",
+      compile: null,
+      serial: [],
+      sensorMode: "normal",
+      circuit: buildWokwiDiagram(bp),
+      pendingRun: null,
     };
   }
   if (state.testLab.sensor === null || state.testLab.sensor === undefined) state.testLab.sensor = sim.initial;
@@ -671,16 +689,6 @@ function findThresholdConstant(code, threshold) {
     if (!best || ratio < best.ratio) best = { name: m[1], value: m[2], ratio, whole: m[0] };
   }
   return best && best.ratio < 0.45 ? best : null;
-}
-
-function testLabSensorTargets(bp) {
-  const sim = bp.simulator || ensureSimulator(bp);
-  const span = Math.max(1, Number(sim.max) - Number(sim.min));
-  const edge = Math.max(1, Math.round(span * 0.1));
-  return {
-    trigger: sim.compare === "lt" ? Number(sim.min) + edge : Number(sim.max) - edge,
-    normal: sim.compare === "lt" ? Number(sim.max) - edge : Number(sim.min) + edge,
-  };
 }
 
 function syncTestLabToSimAndStage(bp, result) {
@@ -709,14 +717,168 @@ function syncTestLabToSimAndStage(bp, result) {
   return sim;
 }
 
+// ────────────────────────── Asli Circuit Lab (Real Wokwi) ──────────────────────────
+
+function updateWokwiStatus(label, kind = "blue") {
+  const el = $("wokwi-status-badge");
+  if (el) {
+    el.textContent = label;
+    el.className = `badge ${kind}`;
+  }
+  state.testLab.status = label;
+}
+
+function appendWokwiSerial(chunk) {
+  const text = String(chunk || "");
+  if (!text) return;
+  state.testLab.serial.push(text);
+  if (state.testLab.serial.length > 150) state.testLab.serial = state.testLab.serial.slice(-150);
+  const el = $("wokwi-serial");
+  if (el) {
+    const joined = state.testLab.serial.join("");
+    el.textContent = joined.length > 8000 ? joined.slice(-8000) : joined;
+    el.scrollTop = el.scrollHeight;
+  }
+  const clean = text.replace(/\s+/g, " ").trim().slice(0, 120);
+  if (clean) {
+    const stamp = new Date().toLocaleTimeString();
+    state.sim.logs.push(`[${stamp}] Wokwi Serial: ${clean}`);
+    if (state.sim.logs.length > 30) state.sim.logs = state.sim.logs.slice(-30);
+  }
+}
+
+function renderWokwiNotice(html) {
+  const el = $("wokwi-result");
+  if (el) el.innerHTML = html;
+}
+
+function setupWokwiBridge() {
+  window.addEventListener("message", (event) => {
+    if (event.data?.type !== "init") return;
+    const port = event.data?.port;
+    if (!port || typeof port.postMessage !== "function") return;
+    const frame = $("wokwi-frame");
+    if (frame && event.source && event.source !== frame.contentWindow) return;
+    if (state.wokwi) { try { state.wokwi.close(); } catch {} }
+    const client = new WokwiEmbedClient(port);
+    state.wokwi = client;
+
+    client.addEventListener("wokwi:connected", async () => {
+      updateWokwiStatus("🔌 Circuit Ready", "ok");
+      try { await client.serialMonitorListen(); } catch {}
+      const pending = state.testLab.pendingRun || state.testLab.lastRun;
+      if (pending) {
+        state.testLab.pendingRun = null;
+        await pushToWokwi(pending.built, pending.compiled);
+      }
+    });
+    client.addEventListener("serial-monitor:data", (ev) => {
+      const bytes = ev.detail?.bytes;
+      if (bytes) appendWokwiSerial(new TextDecoder().decode(new Uint8Array(bytes)));
+    });
+    client.addEventListener("sim:resume", () => updateWokwiStatus("▶ Chal raha hai", "ok"));
+    client.addEventListener("sim:pause", () => updateWokwiStatus("⏸ Ruka hua", "warn"));
+  });
+}
+
+async function pushToWokwi(built, compiled) {
+  const client = state.wokwi;
+  const profile = built.meta.board;
+  if (!client) {
+    state.testLab.pendingRun = { built, compiled };
+    updateWokwiStatus("⏳ Simulator load ho raha hai...", "warn");
+    return;
+  }
+  state.testLab.serial = [];
+  const serialEl = $("wokwi-serial");
+  if (serialEl) serialEl.textContent = "";
+  try {
+    updateWokwiStatus("⬆ Circuit + Firmware bhej rahe hain...", "warn");
+    try { await client.simPause(); } catch {}
+    await client.fileUpload("diagram.json", built.meta.diagramJson);
+    if (compiled.binary) await client.fileUploadBinary(profile.firmwareFile, compiled.firmware);
+    else await client.fileUpload(profile.firmwareFile, compiled.firmware);
+    try { await client.serialMonitorListen(); } catch {}
+    await client.simStart({ firmware: profile.firmwareFile, elf: profile.firmwareFile });
+    updateWokwiStatus("✅ Asli Circuit Chal Raha Hai", "ok");
+    const stamp = new Date().toLocaleTimeString();
+    state.sim.logs.push(`[${stamp}] Real Wokwi: ${profile.label} · ${built.meta.partCount} parts · ${built.meta.wireCount} wires`);
+    if (state.sim.logs.length > 30) state.sim.logs = state.sim.logs.slice(-30);
+  } catch (err) {
+    updateWokwiStatus("⚠ Wokwi Start Issue", "err");
+    renderWokwiNotice(`<div class="card tl-errors"><div class="card-title">⚠️ Simulator start me dikkat</div>
+      <div>${escapeHtml(String(err?.message || err))}</div>
+      <div class="muted-note" style="margin-top:5px">Upar <strong>↺ Restart</strong> dabao ya neeche ⚡ Offline Quick Check use karo.</div>
+    </div>`);
+  }
+}
+
+async function runRealCircuit({ sensorMode = state.testLab.sensorMode || "normal" } = {}) {
+  const bp = getActiveThread()?.blueprint;
+  if (!bp) return;
+  if (state.testLab.compiling) return;
+  ensureTestLabForBlueprint(bp);
+  const code = String(state.testLab.code || bp.code || "");
+  bp.code = code; // Code tab, downloads, PDF & chat all use this exact sketch
+  const profile = resolveBoardProfile(bp);
+  if (!profile) {
+    updateWokwiStatus("💻 Software Project", "blue");
+    showToast("Ye software-only project hai — iska circuit nahi, Safety tab dekho!");
+    return;
+  }
+  state.testLab.compiling = true;
+  state.testLab.sensorMode = sensorMode;
+  const modeLabel = sensorMode === "trigger" ? "Alert Test" : "Normal";
+  updateWokwiStatus("⚙ Real Compiler Chal Raha Hai...", "warn");
+  renderWokwiNotice(`<div class="card tl-idle"><div style="font-size:13px;font-weight:700">⚙ Asli ${escapeHtml(profile.label)} firmware ban raha hai…</div>
+    <div class="muted-note" style="margin-top:4px">Ye Wokwi ka real Arduino/ESP32 compiler hai — 2–5 second lag sakte hain.</div></div>`);
+  try {
+    const compiled = await compileArduinoSketch(code, profile);
+    state.testLab.compile = compiled;
+    if (!compiled.ok) {
+      updateWokwiStatus("🛑 Compile Error", "err");
+      const raw = `${compiled.stderr || ""}\n${compiled.stdout || ""}`.trim();
+      renderWokwiNotice(`<div class="card tl-errors">
+        <div class="card-title">🛑 Asli Compiler ne Error Diya — Hinglish Fix</div>
+        <div style="font-weight:700;margin-bottom:6px">${escapeHtml(compiled.tip || "Code me error hai.")}</div>
+        <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:8px">
+          <button type="button" class="pill-btn accent" id="btn-tl-autofix">✨ Auto-Fix Code (1 Tap)</button>
+          <button type="button" class="pill-btn" id="btn-wokwi-quick">⚡ Offline Quick Check</button>
+        </div>
+        ${raw ? `<details class="tl-viva"><summary>Asli Compiler Error (${escapeHtml(profile.label)})</summary><pre class="tl-err-pre">${escapeHtml(raw.slice(0, 2500))}</pre></details>` : ""}
+      </div>`);
+      showToast("Compile error — Hinglish fix tip dekho");
+      return;
+    }
+    const built = buildWokwiDiagram(bp, { sensorMode });
+    state.testLab.circuit = built;
+    state.testLab.lastRun = { built, compiled };
+    const info = $("wokwi-compile-info");
+    if (info) {
+      info.innerHTML = `<span class="tl-check">✅ Asli Compile Pass</span>
+        <span>Flash ${escapeHtml(compiled.flash || "OK")} bytes</span>
+        <span>RAM ${escapeHtml(compiled.ram || "OK")} bytes</span>
+        <span>🔌 ${built.meta.partCount} parts · ${built.meta.wireCount} wires</span>
+        <span>🎯 ${escapeHtml(modeLabel)}</span>`;
+    }
+    renderWokwiNotice("");
+    await pushToWokwi(built, compiled);
+    persist();
+    showToast(sensorMode === "trigger" ? "⚡ Alert Test — asli circuit me dekho!" : "✅ Asli Circuit + Code Run ho gaya!");
+  } finally {
+    state.testLab.compiling = false;
+  }
+}
+
 function runTestLab(codeOverride = null) {
+  // Offline Quick Check: fast local sanity check when internet/compiler is unavailable.
   const thread = getActiveThread();
   const bp = thread?.blueprint;
   if (!bp) return;
   ensureTestLabForBlueprint(bp);
   const code = codeOverride === null ? String(state.testLab.code || bp.code || "") : String(codeOverride);
   state.testLab.code = code;
-  bp.code = code; // Code tab, downloads & PDF now use the exact tested sketch
+  bp.code = code;
   const pinMap = derivePinMap(bp);
   const result = runVirtualSketch(code, {
     blueprint: bp,
@@ -728,8 +890,23 @@ function runTestLab(codeOverride = null) {
   state.testLab.result = result;
   syncTestLabToSimAndStage(bp, result);
   persist();
-  renderWorkbench();
-  showToast(result.passed ? "✅ Virtual Test Passed!" : result.ok ? "⚠️ Test chal gaya — warnings check karo" : "❌ Code error — Hinglish tip dekho");
+  if (state.activeTab === "testlab" && $("wokwi-result")) {
+    renderWokwiNotice(renderQuickCheckDetails(result));
+  } else {
+    renderWorkbench();
+  }
+  showToast(result.passed ? "✅ Offline Quick Check Passed!" : result.ok ? "⚠️ Quick Check — warnings dekho" : "❌ Code error — Hinglish tip dekho");
+}
+
+function renderQuickCheckDetails(r) {
+  if (!r) return "";
+  return `<div class="card tl-idle" style="margin-top:8px">
+    <div class="tl-wiring-head"><span>⚡ Offline Quick Check (Internet na ho to bhi kaam karega)</span>
+      <span class="tl-badge ${r.passed ? "pass" : r.ok ? "warn" : "err"}" style="padding:3px 8px;font-size:11px">${escapeHtml(r.badge)}</span></div>
+    ${r.errors.map((e) => `<div class="tl-issue err" style="margin-top:6px"><strong>Line ${escapeHtml(e.line)}: ${escapeHtml(e.title)}</strong><div>${escapeHtml(e.tip)}</div></div>`).join("")}
+    ${r.serial.length ? `<div class="serial-log tl-serial" style="margin-top:6px">${r.serial.slice(-14).map((l) => escapeHtml(l)).join("<br/>")}</div>` : ""}
+    ${r.vivaQuestions.length ? `<div style="margin-top:6px">${r.vivaQuestions.map((q, i) => `<details class="tl-viva"><summary>Q${i + 1}. ${escapeHtml(q.question)}</summary><div class="muted-note" style="margin:5px 0 0">A: ${escapeHtml(q.answer)}</div></details>`).join("")}</div>` : ""}
+  </div>`;
 }
 
 function loadCodeIntoTestLab(code, { toast = true } = {}) {
@@ -745,106 +922,120 @@ function loadCodeIntoTestLab(code, { toast = true } = {}) {
   state.activeTab = "testlab";
   state.testLab.code = String(code || "");
   state.testLab.originalCode = state.testLab.code;
-  runTestLab(state.testLab.code);
+  renderWorkbench();
+  runRealCircuit();
   const body = $("wb-body");
   if (body) body.scrollTop = 0;
-  if (toast) showToast("Code Virtual Test Lab me load ho gaya — Run karke dekho! 🧪");
+  if (toast) showToast("Code Asli Circuit Lab me load hua — real compiler chal raha hai! 🔌");
 }
 
 function renderTestLabTab(bp) {
   ensureTestLabForBlueprint(bp);
-  const sim = bp.simulator;
   const tl = state.testLab;
-  const pinMap = derivePinMap(bp);
+  const built = tl.circuit;
+  const profile = resolveBoardProfile(bp);
   const r = tl.result;
-  const thresholdConst = findThresholdConstant(tl.code, sim.threshold);
 
-  const wiredChips = [...pinMap.byPin.entries()].map(([pin, info]) => {
-    const isOut = info.outputs.length > 0;
-    return `<span class="tl-pin-chip ${isOut ? "out" : "in"}" title="${escapeHtml([...info.inputs, ...info.outputs].join(" · "))}">${escapeHtml(pin)} <small>${escapeHtml(isOut ? "OUT" : "IN")}</small></span>`;
-  }).join("");
+  if (!profile || !built) {
+    return `
+      <div class="tl-hero">
+        <div>
+          <div class="tl-title">💻 Software Project — Circuit Nahi</div>
+          <div class="tl-sub">Ye pure web/security project hai. Iska asli test Safety Score aur API flow me hota hai.</div>
+        </div>
+        <span class="badge blue">JS / EDGE</span>
+      </div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap">
+        <button type="button" class="pill-btn accent" id="btn-tl-open-safety">🛡 Safety Score Dekho</button>
+        <button type="button" class="pill-btn" id="btn-tl-open-brief">📄 Viva / PDF</button>
+      </div>
+      <div class="md-code-wrap tl-editor-wrap" style="margin:0">
+        <div class="md-code-head"><span>✏️ Code (Cloudflare Function)</span><span>Auto-save</span></div>
+        <textarea id="testlab-code" class="tl-editor" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" rows="12">${escapeHtml(tl.code || bp.code || "")}</textarea>
+      </div>`;
+  }
 
-  const out = r?.outputs || {};
-  const outputsHtml = `
-    <div class="sim-outputs tl-board">
-      <div class="hw-tile"><span class="hw-lamp ${out.ledOn ? "on-led" : ""}"></span><span>LED / Indicator <strong>${out.ledOn ? "ON" : "OFF"}</strong></span></div>
-      <div class="hw-tile"><span class="hw-lamp ${out.relayOn ? "on-relay" : ""}"></span><span>Relay / Pump / Motor <strong>${out.relayOn ? "ON" : "OFF"}</strong></span></div>
-      <div class="hw-tile"><span class="hw-lamp ${out.buzzerOn ? "on-buzzer" : ""}"></span><span>Buzzer / Alarm <strong>${out.buzzerOn ? "BEEP" : "OFF"}</strong></span></div>
-      <div class="hw-tile"><span class="hw-lamp ${out.servoAngle !== null ? "on-relay" : ""}"></span><span>Servo Angle <strong>${out.servoAngle !== null ? `${Math.round(out.servoAngle)}°` : "—"}</strong></span></div>
-    </div>`;
-
-  const resultHtml = !r ? `
-    <div class="card tl-idle">
-      <div style="font-size:13px;font-weight:700">👆 Code edit karke <strong>▶ Run Code</strong> dabao</div>
-      <div class="muted-note" style="margin:4px 0 0">Pins Diagram se auto-jude hue hain. Ye asli <code>setup()</code> aur <code>loop()</code> chalata hai — sirf cartoon animation nahi!</div>
-    </div>` : `
-    <div class="tl-badge ${r.passed ? "pass" : r.ok ? "warn" : "err"}">${escapeHtml(r.badge)}</div>
-    ${outputsHtml}
-    <div class="card" style="padding:10px 12px">
-      <div class="card-title" style="margin-bottom:6px"><span>🖥 Serial Monitor (Asli Serial.print Output)</span><span class="badge blue">${r.loops} loops · ${r.virtualMs}ms virtual</span></div>
-      <div class="serial-log tl-serial">${r.serial.length ? r.serial.slice(-24).map((l) => escapeHtml(l)).join("<br/>") : `<span style="color:#94a3b8">Serial Monitor khaali hai — Serial.println("...") likho.</span>`}</div>
-    </div>
-    ${r.errors.length ? `<div class="card tl-errors"><div class="card-title">🛑 ${r.errors.length} Code Error — Hinglish Fix Tip</div>
-      ${r.errors.map((e) => `<div class="tl-issue err"><strong>Line ${escapeHtml(e.line)}: ${escapeHtml(e.title)}</strong><div>${escapeHtml(e.tip)}</div></div>`).join("")}
-    </div>` : ""}
-    ${r.warnings.length ? `<div class="card tl-warns"><div class="card-title">⚠️ Warnings (Exhibition se pehle check karo)</div>
-      ${r.warnings.slice(0, 6).map((w) => `<div class="tl-issue warn">${escapeHtml(w)}</div>`).join("")}
-    </div>` : ""}
-    ${r.autoFix ? `<div class="card success"><div class="card-title">✨ Auto-Fix Ready</div>
-      <ul class="list-clean">${r.autoFix.changes.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul>
-      <button type="button" class="pill-btn accent" id="btn-tl-autofix">✨ Auto-Fix Code (1 Tap)</button>
-    </div>` : ""}
-    ${r.pinChecks.length ? `<div class="card" style="padding:10px 12px"><div class="card-title" style="margin-bottom:6px"><span>🔌 Pin Check (Diagram ↔ Code)</span></div>
-      <div style="display:flex;flex-wrap:wrap;gap:6px">${r.pinChecks.map((p) => `<span class="tl-pin-chip ${p.status === "ok" ? "ok" : "bad"}" title="${escapeHtml(p.tip)}">${escapeHtml(p.pin)} ${escapeHtml(p.label)} ${p.status === "ok" ? "✓" : "⚠"}</span>`).join("")}</div>
-    </div>` : ""}
-    ${r.vivaQuestions.length ? `<div class="card"><div class="card-title">🎤 Code-Based Viva (Pass hone par unlock)</div>
-      ${r.vivaQuestions.map((q, i) => `<details class="tl-viva"><summary>Q${i + 1}. ${escapeHtml(q.question)}</summary><div class="muted-note" style="margin:5px 0 0">A: ${escapeHtml(q.answer)}</div></details>`).join("")}
-    </div>` : ""}
-    <div style="display:flex;gap:7px;flex-wrap:wrap">
-      <button type="button" class="pill-btn accent" id="btn-tl-open-sim">🎬 Live Sim me dekho</button>
-      <button type="button" class="pill-btn" id="btn-tl-copy-code">📋 Tested Code Copy</button>
-      <button type="button" class="pill-btn" id="btn-tl-dl-code">⬇ Tested Code File</button>
-      <button type="button" class="pill-btn" id="btn-tl-open-brief">📄 Viva / PDF</button>
-    </div>`;
+  const sc = built.meta.sensorControl;
+  const isAlert = tl.sensorMode === "trigger";
+  const quickHtml = renderQuickCheckDetails(r);
 
   return `
     <div class="tl-hero">
       <div>
-        <div class="tl-title">🧪 Virtual Test Lab — Asli Code Run karo</div>
-        <div class="tl-sub">Pins Diagram se auto-connected hain. Sensor badlo → <strong>▶ Run Code</strong> → dekho LED/Servo/Serial me kya hua!</div>
+        <div class="tl-title">🔌 Asli Circuit Lab — Real Parts · Real Wires · Real Code</div>
+        <div class="tl-sub">3 chhote steps: <strong>1️⃣ ▶ Run karo</strong> → <strong>2️⃣ Component badlo</strong> → <strong>3️⃣ Serial dekho</strong>. Ye Wokwi par asli ${escapeHtml(profile.label)} chalata hai!</div>
       </div>
-      <span class="badge ${r?.passed ? "ok" : "blue"}">${escapeHtml((bp.codeLanguage || "cpp").toUpperCase())}</span>
+      <span class="badge blue" id="wokwi-status-badge">⏳ Circuit Load Ho Raha Hai</span>
     </div>
-    <div style="display:flex;gap:7px;flex-wrap:wrap">
-      <button type="button" class="pill-btn accent tl-run-btn" id="btn-tl-run">▶ Run Code</button>
-      ${r?.autoFix ? `<button type="button" class="pill-btn" id="btn-tl-autofix">✨ Auto-Fix Code</button>` : ""}
-      <button type="button" class="pill-btn" id="btn-tl-reset">↺ Reset to Project Code</button>
+
+    <div class="wokwi-toolbar">
+      <button type="button" class="pill-btn accent tl-run-btn" id="btn-tl-run">▶ Asli Circuit Run karo</button>
+      ${sc ? `<button type="button" class="pill-btn ${isAlert ? "warn-btn" : ""}" id="btn-wokwi-trigger">⚡ ${isAlert ? "Normal Haal" : "Alert Test (1-Tap)"}</button>` : ""}
+      <button type="button" class="pill-btn" id="btn-wokwi-pause">⏸ Ruko / Chalao</button>
+      <button type="button" class="pill-btn" id="btn-wokwi-restart">↺ Restart</button>
     </div>
-    <div class="card" style="padding:10px 12px">
-      <div class="tl-wiring-head"><span>🔌 Auto-Wired Pins</span><span class="muted-note" style="margin:0">Bina wire drag kiye</span></div>
-      <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px">${wiredChips || `<span class="muted-note">Diagram se pins nahi mile — code me pin number likho.</span>`}</div>
+
+    <div class="card wokwi-compile-card">
+      <div class="tl-wiring-head"><span>🧩 Asli Circuit: ${escapeHtml(profile.label)}</span><span class="muted-note" style="margin:0">${built.meta.partCount} real parts · ${built.meta.wireCount} real wires</span></div>
+      <div class="wokwi-compile-info" id="wokwi-compile-info">
+        <span>Ready — ▶ Run karo to asli firmware compile hoga</span>
+      </div>
     </div>
-    <div class="md-code-wrap tl-editor-wrap" style="margin:0">
-      <div class="md-code-head"><span>✏️ Editable Sketch (setup / loop)</span><span>Auto-save on Run</span></div>
-      <textarea id="testlab-code" class="tl-editor" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" rows="12">${escapeHtml(tl.code || bp.code || "")}</textarea>
+
+    <div class="wokwi-frame-wrap">
+      <iframe id="wokwi-frame" src="${WOKWI_EMBED_URL}" title="Asli Wokwi Circuit Simulator" allow="serial; usb; fullscreen" loading="eager"></iframe>
     </div>
+    <div class="wokwi-frame-note">👆 Isi frame me LED jalegi, Servo ghoomegi, button/potentiometer dabao — sab <strong>asli wiring</strong> se connected hai.</div>
+
+    <div id="wokwi-result"></div>
+
     <div class="card">
-      <div class="card-title"><span>🎛 Sensor Input (Live)</span><span class="badge blue" id="tl-sensor-val">${escapeHtml(tl.sensor)}${escapeHtml(sim.unit || "")}</span></div>
-      <input type="range" class="sim-slider" id="testlab-sensor" min="${escapeHtml(sim.min)}" max="${escapeHtml(sim.max)}" value="${escapeHtml(tl.sensor)}" />
-      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-soft)">
-        <span>${escapeHtml(sim.min)}</span><span>Threshold: ${escapeHtml(sim.threshold)}</span><span>${escapeHtml(sim.max)}</span>
+      <div class="card-title"><span>🖥 Asli Serial Monitor (Wokwi Live)</span>
+        <button type="button" class="pill-btn" id="btn-wokwi-clear-serial" style="padding:3px 8px;font-size:11px">Clear</button>
       </div>
-      <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px">
-        <button type="button" class="pill-btn accent" id="btn-tl-trigger">⚡ ${tl.triggered ? "Normal Wala Haal" : "Trigger Test (1-Tap)"}</button>
-        <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer">
-          <input type="checkbox" id="testlab-guard" ${tl.guard ? "checked" : ""} /> ${escapeHtml(sim.secondaryLabel || "Safety Guard OK")}
-        </label>
-      </div>
-      ${thresholdConst ? `<div class="code-explain-box" style="margin-top:8px">🔗 <code>${escapeHtml(thresholdConst.name)} = ${escapeHtml(thresholdConst.value)}</code> ↔ Live Sim threshold <strong>${escapeHtml(sim.threshold)}</strong>
-        <button type="button" class="pill-btn" style="margin-left:6px;padding:3px 8px;font-size:11px" id="btn-tl-sync-threshold" data-const-name="${escapeHtml(thresholdConst.name)}" data-threshold="${escapeHtml(sim.threshold)}">Sync karo</button>
-      </div>` : ""}
+      <pre class="serial-log tl-serial" id="wokwi-serial">${escapeHtml(tl.serial.join("")) || `<span style="color:#94a3b8">▶ Run karo — Serial.print() ka asli output yahan aayega.</span>`}</pre>
     </div>
-    ${resultHtml}`;
+
+    ${sc ? `<div class="card wokwi-hint-card">
+      <div class="card-title"><span>🎛 Asli Component Test</span><span class="badge blue">${escapeHtml(sc.label || "Sensor")}</span></div>
+      <div style="font-size:12.5px;line-height:1.5">${escapeHtml(built.meta.hint)}</div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px">
+        <button type="button" class="pill-btn accent" id="btn-wokwi-trigger-2">⚡ ${isAlert ? "Normal Wala Haal" : "Alert Test (1-Tap)"}</button>
+        <button type="button" class="pill-btn" id="btn-tl-open-sim">🎬 Cartoon Live Sim</button>
+      </div>
+    </div>` : ""}
+
+    <details class="card wokwi-files-card">
+      <summary style="cursor:pointer;font-weight:700;font-size:13px">📂 Asli Wiring Files (diagram.json + sketch.ino)</summary>
+      <div class="muted-note" style="margin:6px 0 8px">Bina kisi setup ke real wires automatically bane hain. Chahein to Wokwi.com par khud edit bhi kar sakte hain.</div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap">
+        <button type="button" class="pill-btn" id="btn-wokwi-dl-diagram">⬇ diagram.json (Wiring)</button>
+        <button type="button" class="pill-btn" id="btn-tl-dl-code">⬇ sketch.ino (Code)</button>
+        <button type="button" class="pill-btn" id="btn-tl-copy-code">📋 Code Copy</button>
+        <button type="button" class="pill-btn" id="btn-wokwi-open-site">↗ Wokwi.com kholo</button>
+      </div>
+    </details>
+
+    <div class="md-code-wrap tl-editor-wrap" style="margin:0">
+      <div class="md-code-head"><span>✏️ Editable Sketch (setup / loop)</span><span>Badlo → ▶ Run karo</span></div>
+      <textarea id="testlab-code" class="tl-editor" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" rows="12">${escapeHtml(tl.code || bp.code || "")}</textarea>
+      <div style="display:flex;gap:7px;flex-wrap:wrap;padding:8px 10px">
+        <button type="button" class="pill-btn accent" id="btn-tl-run-2">▶ Is Code ko Run karo</button>
+        <button type="button" class="pill-btn" id="btn-tl-reset">↺ Original Code</button>
+        <button type="button" class="pill-btn" id="btn-wokwi-quick">⚡ Offline Quick Check</button>
+      </div>
+    </div>
+
+    ${quickHtml}
+    ${r?.autoFix ? `<div class="card success"><div class="card-title">✨ Quick Check Auto-Fix</div>
+      <ul class="list-clean">${r.autoFix.changes.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul>
+      <button type="button" class="pill-btn accent" id="btn-tl-autofix">✨ Auto-Fix Code (1 Tap)</button>
+    </div>` : ""}
+
+    <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:2px">
+      <button type="button" class="pill-btn" id="btn-tl-open-brief">📄 3-Page PDF &amp; Viva</button>
+      <button type="button" class="pill-btn" id="btn-tl-open-safety">🛡 Safety Score</button>
+    </div>`;
 }
 
 function stopStageLoop() {
@@ -1075,6 +1266,7 @@ function renderWorkbench() {
   }
 
   if (state.activeTab === "testlab") {
+    if (state.wokwi) { try { state.wokwi.close(); } catch {} state.wokwi = null; }
     body.innerHTML = renderTestLabTab(bp);
     return;
   }
@@ -1121,7 +1313,7 @@ function renderWorkbench() {
         <div class="md-code-head">
           <span>${escapeHtml((bp.codeLanguage || "cpp").toUpperCase())} — Tap any line to learn!</span>
           <div style="display:flex;gap:5px">
-            <button type="button" class="md-copy-btn md-test-btn" id="btn-code-testlab">▶ Test This Code</button>
+            <button type="button" class="md-copy-btn md-test-btn" id="btn-code-testlab">🔌 Real Circuit me Test</button>
             <button type="button" class="md-copy-btn" id="btn-dl-code-file">⬇ File</button>
             <button type="button" class="md-copy-btn" id="btn-copy-bp-code">Copy</button>
           </div>
@@ -1760,63 +1952,91 @@ function bindEvents() {
   $("wb-body").addEventListener("click", async (e) => {
     const bp = getActiveThread().blueprint;
     if (!bp) return;
-    // ── Virtual Test Lab actions ──
-    if (e.target.closest("#btn-tl-run")) { runTestLab(); return; }
+    // ── Asli Circuit Lab actions (Real Wokwi) ──
+    if (e.target.closest("#btn-tl-run") || e.target.closest("#btn-tl-run-2")) { await runRealCircuit(); return; }
+    if (e.target.closest("#btn-wokwi-trigger") || e.target.closest("#btn-wokwi-trigger-2")) {
+      const next = state.testLab.sensorMode === "trigger" ? "normal" : "trigger";
+      await runRealCircuit({ sensorMode: next });
+      return;
+    }
+    if (e.target.closest("#btn-wokwi-pause")) {
+      if (!state.wokwi) return showToast("Simulator abhi load ho raha hai — thoda wait karo!");
+      try {
+        const s = await state.wokwi.simStatus();
+        if (s?.running) await state.wokwi.simPause();
+        else await state.wokwi.simResume();
+      } catch (err) { showToast(String(err?.message || err)); }
+      return;
+    }
+    if (e.target.closest("#btn-wokwi-restart")) {
+      if (!state.wokwi) return showToast("Simulator abhi load ho raha hai — thoda wait karo!");
+      if (!state.testLab.lastRun) return showToast("Pehle ▶ Asli Circuit Run karo, phir Restart chalega!");
+      state.testLab.serial = [];
+      const serialEl = $("wokwi-serial");
+      if (serialEl) serialEl.textContent = "";
+      try { await state.wokwi.simRestart(); updateWokwiStatus("✅ Asli Circuit Chal Raha Hai", "ok"); }
+      catch (err) { showToast(String(err?.message || err)); }
+      return;
+    }
+    if (e.target.closest("#btn-wokwi-clear-serial")) {
+      state.testLab.serial = [];
+      const serialEl = $("wokwi-serial");
+      if (serialEl) serialEl.textContent = "Serial Monitor clear ho gaya — ▶ Run ya ↺ Restart dabao.";
+      return;
+    }
+    if (e.target.closest("#btn-wokwi-quick")) { runTestLab(); return; }
+    if (e.target.closest("#btn-wokwi-dl-diagram")) {
+      const built = state.testLab.circuit || buildWokwiDiagram(bp);
+      if (!built) return;
+      const blob = new Blob([built.meta.diagramJson], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${bp.id || "jugaadlab"}-wokwi-diagram.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showToast("Asli wiring (diagram.json) download ho gaya! 🔌");
+      return;
+    }
+    if (e.target.closest("#btn-wokwi-open-site")) {
+      window.open("https://wokwi.com/", "_blank", "noopener,noreferrer");
+      showToast("Wokwi.com khul gaya — diagram.json aur sketch.ino yahan se download karke paste karo!");
+      return;
+    }
     if (e.target.closest("#btn-tl-autofix")) {
       ensureTestLabForBlueprint(bp);
       const fix = autoFixSketch(state.testLab.code || bp.code || "", bp);
       if (!fix.changes.length) return showToast("Auto-Fix ke liye koi issue nahi mila!");
       state.testLab.code = fix.code;
-      runTestLab(fix.code);
-      showToast("✨ Auto-Fix applied — ab Run karke result dekho!");
+      await runRealCircuit();
+      showToast("✨ Auto-Fix applied — asli compiler se dobara check kar liya!");
       return;
     }
     if (e.target.closest("#btn-tl-reset")) {
       ensureTestLabForBlueprint(bp);
       state.testLab.code = state.testLab.originalCode || bp.code || "";
-      runTestLab(state.testLab.code);
-      return;
-    }
-    if (e.target.closest("#btn-tl-trigger")) {
-      ensureTestLabForBlueprint(bp);
-      const targets = testLabSensorTargets(bp);
-      state.testLab.triggered = !state.testLab.triggered;
-      state.testLab.sensor = state.testLab.triggered ? targets.trigger : targets.normal;
-      runTestLab();
+      await runRealCircuit({ sensorMode: "normal" });
       return;
     }
     if (e.target.closest("#btn-tl-open-sim")) {
       ensureTestLabForBlueprint(bp);
-      state.sim.value = state.testLab.sensor;
+      const sc = state.testLab.circuit?.meta?.sensorControl;
+      if (sc) state.sim.value = state.testLab.sensorMode === "trigger" ? sc.trigger : sc.normal;
       state.sim.secondaryOk = state.testLab.guard;
       state.sim.bpId = bp.id;
       state.activeTab = "sim";
       renderWorkbench();
-      showToast("Live Sim me wahi sensor value set kar diya! 🎬");
+      showToast("Cartoon Live Sim me wahi sensor haal set kar diya! 🎬");
       return;
     }
-    if (e.target.closest("#btn-tl-copy-code")) return copyText(state.testLab.code || bp.code || "", "Tested code copied!");
+    if (e.target.closest("#btn-tl-open-safety")) { state.activeTab = "safety"; renderWorkbench(); return; }
+    if (e.target.closest("#btn-tl-copy-code")) return copyText(state.testLab.code || bp.code || "", "Sketch code copied!");
     if (e.target.closest("#btn-tl-dl-code")) {
       const fname = downloadCodeFile(state.testLab.code || bp.code || "", bp.title, bp.codeLanguage);
       showToast(`Downloaded ${fname}!`);
       return;
     }
     if (e.target.closest("#btn-tl-open-brief")) { state.activeTab = "brief"; renderWorkbench(); return; }
-    const syncBtn = e.target.closest("#btn-tl-sync-threshold");
-    if (syncBtn) {
-      ensureTestLabForBlueprint(bp);
-      const name = syncBtn.dataset.constName;
-      const val = syncBtn.dataset.threshold;
-      if (!name || val === undefined) return;
-      const re = new RegExp(`(\\b${name}\\s*=\\s*)\\d+(?:\\.\\d+)?`);
-      const next = (state.testLab.code || bp.code || "").replace(re, `$1${val}`);
-      if (next !== state.testLab.code) {
-        state.testLab.code = next;
-        runTestLab(next);
-        showToast(`${name} = ${val} set karke code dobara test kar liya! 🔗`);
-      }
-      return;
-    }
     if (e.target.closest("#btn-code-testlab")) {
       state.activeTab = "testlab";
       loadCodeIntoTestLab(bp.code || "", { toast: false });
@@ -1995,14 +2215,6 @@ function bindEvents() {
       state.testLab.code = e.target.value;
       return; // No re-render on keystroke: keeps typing buttery-smooth on mobile
     }
-    if (e.target.id === "testlab-sensor") {
-      ensureTestLabForBlueprint(bp);
-      const val = Number(e.target.value);
-      state.testLab.sensor = val;
-      const badge = $("tl-sensor-val");
-      if (badge) badge.textContent = `${val}${bp.simulator.unit || ""}`;
-      return;
-    }
     if (e.target.id === "wb-budget-slider") {
       state.budgetLimit = Number(e.target.value);
       const missing = Number(e.target.dataset.missing || 0);
@@ -2027,12 +2239,6 @@ function bindEvents() {
 
   $("wb-body").addEventListener("change", (e) => {
     const thread = getActiveThread();
-    if (e.target.id === "testlab-guard") {
-      ensureTestLabForBlueprint(thread.blueprint);
-      state.testLab.guard = e.target.checked;
-      runTestLab();
-      return;
-    }
     if (e.target.id === "sim-sec-toggle") {
       state.sim.secondaryOk = e.target.checked;
       state.sim.logs.push(`[${new Date().toLocaleTimeString()}] safetySwitch=${state.sim.secondaryOk}`);
@@ -2419,6 +2625,7 @@ async function boot() {
     },
   });
   initVoiceInput();
+  setupWokwiBridge();
   const community = createCommunityController({
     getAuthUser: () => state.authUser,
     onToast: showToast,

@@ -888,7 +888,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
   .status-pill { padding: 0 9px; }
 }
 
-/* Virtual Arduino Test Lab */
+/* Asli Circuit Lab — Real Wokwi Hardware Simulation */
 .md-code-actions { display: flex; gap: 5px; align-items: center; }
 .md-test-btn { background: var(--accent); color: #fff; font-weight: 700; }
 .md-test-btn:hover { background: var(--accent-hover); }
@@ -940,7 +940,34 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
 .tl-viva { font-size: 12.5px; padding: 7px 0; border-bottom: 1px dashed var(--border); }
 .tl-viva:last-child { border-bottom: 0; }
 .tl-viva summary { cursor: pointer; font-weight: 700; }
+.wokwi-toolbar { display: flex; gap: 7px; flex-wrap: wrap; }
+.wokwi-toolbar .pill-btn { height: 36px; font-size: 12.5px; font-weight: 700; }
+.warn-btn { background: var(--amber-soft); color: var(--amber); border-color: var(--amber); }
+.wokwi-compile-card { padding: 10px 12px; }
+.wokwi-compile-info {
+  display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 7px;
+  font-size: 11.5px; font-weight: 600; color: var(--text-muted);
+}
+.wokwi-compile-info .tl-check { color: var(--emerald); font-weight: 800; }
+.wokwi-frame-wrap {
+  width: 100%; height: 470px; border-radius: var(--radius-md); overflow: hidden;
+  border: 1px solid var(--border-strong); background: #0b1220;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+.wokwi-frame-wrap iframe { display: block; width: 100%; height: 100%; border: 0; }
+.wokwi-frame-note {
+  margin: 6px 2px 10px; font-size: 11.5px; color: var(--text-muted); line-height: 1.45;
+}
+.wokwi-hint-card { background: var(--accent-soft); border-color: var(--border-strong); }
+.wokwi-files-card { padding: 10px 12px; }
+.tl-err-pre {
+  margin: 6px 0 0; padding: 9px 10px; max-height: 170px; overflow: auto;
+  background: var(--code-bg); color: var(--code-text); border-radius: 7px;
+  font-family: var(--font-mono); font-size: 11px; line-height: 1.5; white-space: pre-wrap;
+}
 @media (max-width: 560px) {
   .tl-hero { flex-direction: column; gap: 5px; }
   .tl-editor { font-size: 11.5px; min-height: 160px; }
+  .wokwi-frame-wrap { height: 390px; }
+  .wokwi-toolbar .pill-btn { flex: 1 1 auto; justify-content: center; }
 }

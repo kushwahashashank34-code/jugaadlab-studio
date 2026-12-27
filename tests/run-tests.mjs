@@ -3,6 +3,14 @@ import { isPartOwned, calculateBom, detectBlueprintId, buildCustomBlueprint, run
 import { analyzeCircuitSafety } from "../js/engine/validator.js";
 import { renderMarkdown } from "../js/engine/markdown.js";
 import { isArduinoSketch, normalizePin, derivePinMap, autoFixSketch, runVirtualSketch } from "../js/engine/virtual-runner.js";
+import {
+  WOKWI_EMBED_URL,
+  WokwiEmbedClient,
+  buildWokwiDiagram,
+  compileArduinoSketch,
+  resolveBoardProfile,
+  translateCompileError,
+} from "../js/engine/wokwi-circuit.js";
 import { computeDiagramLayout, buildSchematicSvg } from "../js/engine/diagram.js";
 import { ensureSimulator, evaluateSimState } from "../js/engine/simulator.js";
 import { detectSimScene, describeGloveGesture } from "../js/engine/sim-stage.js";
@@ -740,6 +748,121 @@ await test("Virtual Lab never evals arbitrary JS and markdown exposes safe Test 
   assert.ok(!html.includes("<img src=x"));
   const pyHtml = renderMarkdown("```python\nprint('hi')\n```");
   assert.ok(!pyHtml.includes("data-test-code"));
+});
+
+await test("Asli Circuit Lab builds valid real Wokwi diagrams for every hardware blueprint", () => {
+  const hardware = Object.keys(BLUEPRINTS).filter((id) => resolveBoardProfile(BLUEPRINTS[id]));
+  assert.equal(hardware.length, 7);
+  for (const id of hardware) {
+    const bp = BLUEPRINTS[id];
+    const built = buildWokwiDiagram(bp);
+    assert.ok(built, `${id} should produce a Wokwi diagram`);
+    const { diagram, meta } = built;
+    assert.equal(diagram.version, 1);
+    assert.equal(diagram.editor, "wokwi");
+    assert.ok(diagram.parts.length >= 3, `${id} needs real parts`);
+    assert.ok(diagram.connections.length >= 6, `${id} needs real wires`);
+    const ids = diagram.parts.map((p) => p.id);
+    assert.equal(new Set(ids).size, ids.length, `${id} part IDs must be unique`);
+    const board = diagram.parts.find((p) => p.type === meta.board.type);
+    assert.ok(board, `${id} must include its real MCU board`);
+    const validPins = new Set(diagram.parts.flatMap((p) => Object.keys(p.attrs || {}).map(() => p.id)));
+    assert.ok(validPins.size > 0);
+    for (const w of diagram.connections) {
+      assert.equal(w.length, 4, `${id}: wire format must be [pinA, pinB, color, []]`);
+      const [a, b] = w;
+      for (const pin of [a, b]) {
+        if (pin.startsWith("$serialMonitor:")) continue;
+        const partId = pin.split(":")[0];
+        assert.ok(ids.includes(partId), `${id}: wire refers to missing part ${partId}`);
+      }
+    }
+    assert.ok(diagram.connections.some(([a, b]) => b === "$serialMonitor:RX" || a === "$serialMonitor:RX"));
+    assert.ok(meta.sensorControl && meta.hint);
+    const json = JSON.parse(meta.diagramJson);
+    assert.equal(json.parts.length, diagram.parts.length);
+  }
+  assert.equal(buildWokwiDiagram(BLUEPRINTS["web-app"]), null, "software-only project has no circuit");
+});
+
+await test("Alert Test changes a REAL component value in the Wokwi diagram", () => {
+  const ids = Object.keys(BLUEPRINTS).filter((id) => resolveBoardProfile(BLUEPRINTS[id]));
+  for (const id of ids) {
+    const normal = buildWokwiDiagram(BLUEPRINTS[id], { sensorMode: "normal" });
+    const alert = buildWokwiDiagram(BLUEPRINTS[id], { sensorMode: "trigger" });
+    const sc = normal.meta.sensorControl;
+    const p1 = normal.diagram.parts.find((p) => p.id === sc.partId);
+    const p2 = alert.diagram.parts.find((p) => p.id === sc.partId);
+    assert.equal(String(p1.attrs[sc.attr]), String(sc.normal), `${id} normal value`);
+    assert.equal(String(p2.attrs[sc.attr]), String(sc.trigger), `${id} trigger value`);
+    assert.notEqual(String(p1.attrs[sc.attr]), String(p2.attrs[sc.attr]), `${id} must actually change`);
+  }
+});
+
+await test("Real compiler uploads AVR Intel HEX & ESP32 binary and translates errors to Hinglish", async () => {
+  const uno = resolveBoardProfile(BLUEPRINTS["plant-watering"]);
+  const esp = resolveBoardProfile(BLUEPRINTS["air-monitor"]);
+  let calls = [];
+  const fakeFetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push({ url, body });
+    if (body.board === "uno") {
+      if (body.sketch.includes("LED_PIN")) {
+        return { ok: false, status: 200, json: async () => ({ hex: "", stderr: "'LED_PIN' was not declared in this scope", stdout: "" }) };
+      }
+      return { ok: true, json: async () => ({ hex: ":100000000C946200\n:00000001FF", stdout: "Sketch uses 924 bytes (2%)\nGlobal variables use 9 bytes (0%)", stderr: "" }) };
+    }
+    if (body.board === "esp32") {
+      return { ok: true, json: async () => ({ hex: "6QYCL+Qk", stdout: "Sketch uses 680225 bytes", stderr: "" }) };
+    }
+    return { ok: false, status: 200, json: async () => ({ hex: "", stderr: "'LED_PIN' was not declared in this scope", stdout: "" }) };
+  };
+  const avr = await compileArduinoSketch("void setup(){} void loop(){}", uno, fakeFetch);
+  assert.equal(avr.ok, true);
+  assert.equal(avr.binary, false);
+  assert.equal(avr.firmware, ":100000000C946200\n:00000001FF");
+  assert.equal(avr.flash, "924");
+  assert.equal(avr.ram, "9");
+  const espRes = await compileArduinoSketch("void setup(){} void loop(){}", esp, fakeFetch);
+  assert.equal(espRes.ok, true);
+  assert.equal(espRes.binary, true);
+  assert.equal(calls[0].url, "https://hexi.wokwi.com/build");
+  const fail = await compileArduinoSketch("void setup(){ digitalWrite(LED_PIN, HIGH); } void loop(){}", uno, fakeFetch);
+  assert.equal(fail.ok, false);
+  assert.ok(/LED_PIN/.test(fail.tip) && /define/i.test(fail.tip));
+  assert.ok(translateCompileError("expected ';' before '}' token").includes("semicolon"));
+  const offline = await compileArduinoSketch("void setup(){}", uno, async () => { throw new Error("offline"); });
+  assert.equal(offline.ok, false);
+  assert.ok(/Offline Quick Check/.test(offline.tip));
+});
+
+await test("Wokwi Embed protocol client sends commands and streams real serial data", () => {
+  const sent = [];
+  const handlers = {};
+  const port = {
+    start() {},
+    close() {},
+    postMessage(m) { sent.push(m); },
+    set onmessage(fn) { handlers.msg = fn; },
+    get onmessage() { return handlers.msg; },
+  };
+  const client = new WokwiEmbedClient(port);
+  let connected = 0;
+  let serial = "";
+  client.addEventListener("wokwi:connected", () => connected++);
+  client.addEventListener("serial-monitor:data", (e) => { serial += new TextDecoder().decode(new Uint8Array(e.detail.bytes)); });
+  handlers.msg({ data: { type: "hello" } });
+  handlers.msg({ data: { type: "event", event: "serial-monitor:data", payload: { bytes: [72, 105] } } });
+  assert.equal(connected, 1);
+  assert.equal(serial, "Hi");
+  const upload = client.fileUpload("diagram.json", "{}");
+  handlers.msg({ data: { type: "response", id: "0", result: {} } });
+  assert.equal(sent[0].command, "file:upload");
+  assert.equal(sent[0].params.name, "diagram.json");
+  client.simStart({ firmware: "sketch.hex", elf: "sketch.hex" });
+  assert.equal(sent[1].command, "sim:start");
+  assert.equal(sent[1].params.firmware, "sketch.hex");
+  assert.ok(WOKWI_EMBED_URL.startsWith("https://wokwi.com/"));
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);
