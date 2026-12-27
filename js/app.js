@@ -1142,6 +1142,7 @@ async function handleSend(overrideText = null) {
         name: prof?.name || state.authUser?.name || "Guest",
         city: prof?.city || "",
         language: state.prefs.language,
+        activeProject: thread.blueprint?.title || "",
       },
     },
     cloudHealth: state.cloudHealth,
@@ -1951,10 +1952,45 @@ function getDeviceKind() {
 
 let _analyticsTimer = 0;
 let _lastActiveTick = Date.now();
+const _pendingFeatures = {};
+
+function trackFeature(name) {
+  const k = String(name || "").toLowerCase();
+  if (!k) return;
+  _pendingFeatures[k] = (_pendingFeatures[k] || 0) + 1;
+}
+
+function getTrafficSource() {
+  try {
+    const saved = sessionStorage.getItem("jl_ref");
+    if (saved) return saved;
+    const sp = new URLSearchParams(window.location.search);
+    let src = sp.get("ref") || sp.get("utm_source") || "";
+    if (!src && document.referrer) {
+      const host = new URL(document.referrer).hostname.replace(/^www\./, "");
+      if (host && host !== window.location.hostname) src = host;
+    }
+    if (!src) src = "direct";
+    sessionStorage.setItem("jl_ref", src);
+    return src;
+  } catch {
+    return "direct";
+  }
+}
+
+function drainFeatures() {
+  const keys = Object.keys(_pendingFeatures);
+  if (!keys.length) return undefined;
+  const copy = { ..._pendingFeatures };
+  for (const k of keys) delete _pendingFeatures[k];
+  return copy;
+}
+
 function sendAnalyticsPing(event = "heartbeat", deltaSec = 0, useBeacon = false) {
   try {
     if (!/^https?:$/i.test(window.location.protocol)) return;
     const prof = window.__jlCommunity?.getProfile?.();
+    const features = drainFeatures();
     const payload = JSON.stringify({
       visitorId: getVisitorId(),
       event,
@@ -1962,6 +1998,8 @@ function sendAnalyticsPing(event = "heartbeat", deltaSec = 0, useBeacon = false)
       name: prof?.name || state.authUser?.name || "Guest",
       city: prof?.city || "",
       device: getDeviceKind(),
+      source: getTrafficSource(),
+      ...(features ? { features } : {}),
     });
     if (useBeacon && typeof navigator.sendBeacon === "function") {
       navigator.sendBeacon("/api/analytics/ping", new Blob([payload], { type: "application/json" }));
@@ -1974,6 +2012,38 @@ function sendAnalyticsPing(event = "heartbeat", deltaSec = 0, useBeacon = false)
       body: payload,
       keepalive: true,
     }).catch(() => {});
+  } catch {}
+}
+
+async function loadPublicConfig() {
+  try {
+    if (!/^https?:$/i.test(window.location.protocol)) return;
+    const res = await fetch("/api/config", { cache: "no-store" });
+    if (!res.ok) return;
+    const cfg = await res.json();
+    const ann = cfg?.announcement;
+    const banner = $("broadcast-banner");
+    if (banner && ann?.enabled && ann?.text) {
+      const dismissedKey = `jl_ann_dismissed_${ann.updatedAt || ann.text.slice(0, 12)}`;
+      if (sessionStorage.getItem(dismissedKey) !== "1") {
+        $("broadcast-text").textContent = ann.text;
+        banner.classList.remove("hidden", "tone-info", "tone-success", "tone-warn");
+        banner.classList.add(`tone-${ann.tone || "info"}`);
+        const lnk = $("broadcast-link");
+        if (lnk && ann.link) { lnk.href = ann.link; lnk.classList.remove("hidden"); }
+        else if (lnk) lnk.classList.add("hidden");
+        $("broadcast-close")?.addEventListener("click", () => {
+          sessionStorage.setItem(dismissedKey, "1");
+          banner.classList.add("hidden");
+        }, { once: true });
+      }
+    }
+    if (cfg?.features?.maintenanceMode && banner && (!ann?.enabled || !ann?.text)) {
+      $("broadcast-text").textContent = "JugaadLab abhi short maintenance par hai — kuch features thodi der ke liye paused hain.";
+      banner.classList.remove("hidden", "tone-info", "tone-success");
+      banner.classList.add("tone-warn");
+      $("broadcast-link")?.classList.add("hidden");
+    }
   } catch {}
 }
 
@@ -2076,6 +2146,16 @@ async function boot() {
 
   renderAll();
   startAnalyticsLoop();
+  loadPublicConfig();
+  // Lightweight delegated feature click tracker (batched into existing heartbeat — 0 extra KV writes!)
+  document.addEventListener("click", (e) => {
+    const tabBtn = e.target.closest("[data-tab], [data-open-tab]");
+    if (tabBtn) trackFeature(tabBtn.dataset.tab || tabBtn.dataset.openTab);
+    else if (e.target.closest("#btn-export-report, [data-pdf]")) trackFeature("pdf");
+    else if (e.target.closest("#btn-save-storyboard")) trackFeature("storyboard");
+    else if (e.target.closest("#btn-open-tools")) trackFeature("tools");
+    else if (e.target.closest("#btn-open-community")) trackFeature("community");
+  });
   const openedShared = state.threads[0]?.messages?.[0]?.modeLabel === "Shared Link";
   const [health, auth] = await Promise.all([probeCloudHealth(), fetchAuthState()]);
   state.cloudHealth = health;

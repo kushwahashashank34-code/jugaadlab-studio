@@ -26,7 +26,7 @@ import {
   getIndiaBuyLinks,
 } from "../js/engine/tools.js";
 import { onRequestCommunity } from "../functions/api/community.js";
-import { onRequestAdmin, onRequestAnalyticsPing, logSearchQuery } from "../functions/api/admin.js";
+import { onRequestAdmin, onRequestAnalyticsPing, onRequestPublicConfig, recordAiHealth, logSearchQuery } from "../functions/api/admin.js";
 
 let passed = 0;
 async function test(name, fn) {
@@ -551,6 +551,99 @@ await test("Analytics API tracks opens, clamped minutes, verified logins & searc
   assert.equal(v2.isLoggedIn, true);
   assert.equal(v2.email, "priya@gmail.com");
   assert.equal(v2.searches, 1);
+});
+
+await test("Super Admin v2: config broadcast, feature flags, bans, AI health, sources, retention, abuse alerts & backup export", async () => {
+  const store = new Map();
+  store.set("comm:room", JSON.stringify([{ id: "cm_1", userId: "u_bad", name: "Spammer", text: "Call me 9876543210 free money!", createdAt: Date.now() }]));
+  store.set("comm:dm:a__b", JSON.stringify([{ text: "NEVER_LEAK_DM_99" }]));
+  const env = {
+    ADMIN_PASSWORD: "super-admin-pw-2026",
+    USER_DATA: {
+      async get(k) { return store.has(k) ? store.get(k) : null; },
+      async put(k, v) { store.set(k, v); },
+      async delete(k) { store.delete(k); },
+      async list() { return { keys: [] }; },
+    },
+  };
+  const hdrs = { "X-Admin-Password": env.ADMIN_PASSWORD, "Content-Type": "application/json" };
+
+  // Ping opens with source + feature clicks
+  await onRequestAnalyticsPing({
+    request: new Request("https://jugaadlab.pages.dev/api/analytics/ping", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ visitorId: "v_ret", event: "open", name: "Aarav", city: "Kushinagar", device: "Mobile", source: "yt", features: { sim: 3, pdf: 1 } }),
+    }),
+    env,
+  });
+  await onRequestAnalyticsPing({
+    request: new Request("https://jugaadlab.pages.dev/api/analytics/ping", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ visitorId: "v_ret", event: "open", source: "yt" }),
+    }),
+    env,
+  });
+  await recordAiHealth(env, { provider: "groq", ok: true, latencyMs: 650, projectTitle: "Smart Dustbin" });
+  await recordAiHealth(env, { provider: "groq", ok: false, latencyMs: 4000, error: "timeout" });
+
+  // Update broadcast + feature toggle
+  const cfgPut = await onRequestAdmin({
+    request: new Request("https://jugaadlab.pages.dev/api/admin/config", {
+      method: "PUT",
+      headers: hdrs,
+      body: JSON.stringify({
+        announcement: { enabled: true, text: "New Short Live!", link: "https://youtube.com/@jugaad_lab", tone: "success" },
+        features: { aiChatEnabled: true, communityEnabled: true, marketplaceEnabled: false, maintenanceMode: false },
+      }),
+    }),
+    env,
+  });
+  assert.equal(cfgPut.status, 200);
+
+  // Ban spammer
+  await onRequestAdmin({
+    request: new Request("https://jugaadlab.pages.dev/api/admin/ban", {
+      method: "POST",
+      headers: hdrs,
+      body: JSON.stringify({ id: "u_bad", label: "Spammer", reason: "Phone spam" }),
+    }),
+    env,
+  });
+
+  // Public /api/config returns announcement/features, NEVER bannedIds
+  const pubCfg = await (await onRequestPublicConfig({ request: new Request("https://jugaadlab.pages.dev/api/config"), env })).json();
+  assert.equal(pubCfg.announcement.enabled, true);
+  assert.equal(pubCfg.features.marketplaceEnabled, false);
+  assert.ok(!("bannedIds" in pubCfg));
+
+  // Community blocks banned user from posting
+  const blockedPost = await onRequestCommunity({
+    request: new Request("https://jugaadlab.pages.dev/api/community/room", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: "u_bad", name: "Spammer", text: "hi" }),
+    }),
+    env,
+  });
+  assert.equal(blockedPost.status, 403);
+
+  // Overview aggregates all 13 Super Admin metrics cleanly
+  const ov = await (await onRequestAdmin({ request: new Request("https://jugaadlab.pages.dev/api/admin/overview", { headers: hdrs }), env })).json();
+  assert.equal(ov.dailySeries.length, 14);
+  assert.equal(ov.stats.retentionPct, 100);
+  assert.equal(ov.topCities[0].city, "Kushinagar");
+  assert.equal(ov.sources[0].source, "YouTube");
+  assert.equal(ov.topProjects[0].title, "Smart Dustbin");
+  assert.equal(ov.aiHealth.groq.ok, 1);
+  assert.equal(ov.aiHealth.groq.fail, 1);
+  assert.ok(ov.abuseAlerts.length >= 1);
+  assert.equal(ov.stats.bannedCount, 1);
+
+  // Full export excludes private DMs
+  const expText = await (await onRequestAdmin({ request: new Request("https://jugaadlab.pages.dev/api/admin/export", { headers: hdrs }), env })).text();
+  assert.ok(!expText.includes("NEVER_LEAK_DM_99"));
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);

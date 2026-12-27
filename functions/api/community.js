@@ -8,6 +8,7 @@
  */
 
 import { buildCorsHeaders } from "./health.js";
+import { getAdminConfig, isEntityBanned } from "./admin.js";
 
 const ONLINE_TTL_MS = 5 * 60 * 1000;
 const HEARTBEAT_WRITE_GAP_MS = 90 * 1000; // Avoid burning KV writes on repeated pings
@@ -197,6 +198,13 @@ export async function onRequestCommunity(context) {
       let body = {};
       try { body = await request.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
       const userId = cleanId(body.userId);
+      const adminCfg = await getAdminConfig(env);
+      if (adminCfg.features?.communityEnabled === false || adminCfg.features?.maintenanceMode) {
+        return json({ error: "Community chat temporarily paused by admin." }, 503);
+      }
+      if (isEntityBanned(adminCfg, [userId])) {
+        return json({ error: "You have been muted/banned from Community." }, 403);
+      }
       if (!(await verifyOwnerToken(store, userId, request)) && request.headers.get("X-Community-Token")) {
         return json({ error: "Unauthorized profile token." }, 403);
       }
@@ -243,6 +251,13 @@ export async function onRequestCommunity(context) {
       let body = {};
       try { body = await request.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
       const sellerId = cleanId(body.userId);
+      const adminCfg = await getAdminConfig(env);
+      if (adminCfg.features?.marketplaceEnabled === false || adminCfg.features?.maintenanceMode) {
+        return json({ error: "Marketplace temporarily paused by admin." }, 503);
+      }
+      if (isEntityBanned(adminCfg, [sellerId])) {
+        return json({ error: "You have been banned from posting listings." }, 403);
+      }
       if (!(await verifyOwnerToken(store, sellerId, request)) && request.headers.get("X-Community-Token")) {
         return json({ error: "Unauthorized profile token." }, 403);
       }

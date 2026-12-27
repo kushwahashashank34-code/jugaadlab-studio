@@ -12,7 +12,7 @@
  */
 
 import { buildCorsHeaders } from "./health.js";
-import { logSearchQuery } from "./admin.js";
+import { logSearchQuery, getAdminConfig, isEntityBanned, recordAiHealth } from "./admin.js";
 import { getSessionUser } from "./auth.js";
 
 // Lightweight per-isolate rate limiter (burst + daily bucket).
@@ -422,6 +422,29 @@ export async function onRequestPost(context) {
   const history = sanitizeHistory(body?.history);
   const meta = body?.userMeta && typeof body.userMeta === "object" ? body.userMeta : {};
   const sessionUser = await getSessionUser(request, env).catch(() => null);
+  const adminCfg = await getAdminConfig(env);
+  if (adminCfg.features?.maintenanceMode) {
+    return new Response(
+      JSON.stringify({ error: "JugaadLab abhi short maintenance par hai — thodi der me wapas try karo!", code: "MAINTENANCE" }),
+      { status: 503, headers }
+    );
+  }
+  if (adminCfg.features?.aiChatEnabled === false) {
+    return new Response(
+      JSON.stringify({ error: "AI Chat temporarily paused hai admin dwara. Built-in Workbench tools use kar sakte ho!", code: "FEATURE_DISABLED" }),
+      { status: 503, headers }
+    );
+  }
+  if (isEntityBanned(adminCfg, [meta.visitorId, meta.userId, sessionUser?.email, sessionUser?.sub])) {
+    return new Response(
+      JSON.stringify({ error: "Account temporarily suspended for policy violation.", code: "BANNED" }),
+      { status: 403, headers }
+    );
+  }
+  const trackAi = (providerName, ok, latencyMs, errMsg = "") => {
+    const task = recordAiHealth(env, { provider: providerName, ok, latencyMs, error: errMsg, projectTitle: meta.activeProject || "" });
+    if (context?.ctx && typeof context.ctx.waitUntil === "function") context.ctx.waitUntil(task);
+  };
   const logQuery = (providerName, modelName) => {
     const task = logSearchQuery(env, {
       userId: meta.userId,
@@ -460,6 +483,7 @@ export async function onRequestPost(context) {
         const errors = [];
         for (const provider of chain) {
           let emittedAny = false;
+          const tStart = Date.now();
           try {
             const result = await provider.stream(
               { systemPrompt, history, userMessage, attachments },
@@ -475,10 +499,13 @@ export async function onRequestPost(context) {
               remainingToday: quota.remainingToday,
             });
             logQuery(provider.name, result.model);
+            trackAi(provider.name, true, Date.now() - tStart);
             controller.close();
             return;
           } catch (err) {
-            errors.push(`${provider.name}: ${err instanceof Error ? err.message : String(err)}`);
+            const msg = err instanceof Error ? err.message : String(err);
+            errors.push(`${provider.name}: ${msg}`);
+            trackAi(provider.name, false, Date.now() - tStart, msg);
             // If chunks were already streamed, stop cleanly rather than mixing two providers
             if (emittedAny) {
               sendEvent({ type: "error", error: "Stream interrupted.", details: errors.slice(0, 2) });
@@ -501,9 +528,11 @@ export async function onRequestPost(context) {
 
   const errors = [];
   for (const provider of chain) {
+    const tStart = Date.now();
     try {
       const result = await provider.run({ systemPrompt, history, userMessage, attachments });
       logQuery(provider.name, result.model);
+      trackAi(provider.name, true, Date.now() - tStart);
       const resHeaders = { ...headers };
       if (errors.length > 0) {
         resHeaders["X-JL-Provider-Warning"] = errors.map((e) => e.slice(0, 120)).join(" | ");
@@ -519,7 +548,9 @@ export async function onRequestPost(context) {
         { status: 200, headers: resHeaders }
       );
     } catch (err) {
-      errors.push(`${provider.name}: ${err instanceof Error ? err.message : String(err)}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      errors.push(`${provider.name}: ${msg}`);
+      trackAi(provider.name, false, Date.now() - tStart, msg);
     }
   }
 
