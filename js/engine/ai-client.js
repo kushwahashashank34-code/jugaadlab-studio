@@ -189,6 +189,17 @@ function buildSystemPrompt(settings, ownedPartIds, userMessage, currentBp) {
   const wantsSuggestions = detectsSuggestionRequest(userMessage);
   const needBlueprint = !wantsSuggestions && detectsProjectChange(userMessage, currentBp);
 
+  const projectStyle = needBlueprint
+    ? `PROJECT BLUEPRINT STYLE (VERY IMPORTANT): Make the visible answer feel like a polished project blueprint, not a complicated essay. Start with a catchy project title and a one-line idea. Then use this clean order:
+1) What it solves / why it is useful
+2) How it works in 3–5 simple numbered steps
+3) Parts & approximate Indian ₹ budget in a compact table or bullets
+4) Exact pin-to-pin wiring in a compact table or bullets
+5) Build steps a beginner can follow
+6) Final result, safety note, and one smart upgrade
+Keep the visible answer focused, practical and easy to scan (usually 250–450 words). Use simple Hinglish, short paragraphs, clear headings and no repeated explanation. Choose a sensible beginner version first; mention advanced upgrades separately. The hidden blueprint must still contain complete technical details for the app tabs.`
+    : "ANSWER STYLE: Be direct and natural. Give the useful answer first, then only the explanation needed to understand or act on it. Avoid long generic introductions and repeated conclusions.";
+
   const codeRule = wantsCode && currentBp
     ? "The active project's complete source code is already in its Code tab. Do NOT print or repeat the full code in chat. Briefly explain where to open it. For a debugging request, show only the small corrected section needed, not the whole sketch."
     : wantsCode
@@ -228,6 +239,7 @@ ${currentProjectLine}
 ${planRule}
 Student's Lab Kit (already owned): ${ownedLabels}.
 ${lengthRule}
+${projectStyle}
 ${codeRule}
 ${suggestionRule}
 ${bpRule}`;
