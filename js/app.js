@@ -1729,20 +1729,14 @@ async function handleSend(overrideText = null) {
     if (res.blueprint) {
       const changed = !targetThread.blueprint || targetThread.blueprint.id !== res.blueprint.id || targetThread.blueprint.title !== res.blueprint.title;
       if (changed && state.activeThreadId === targetThreadId) {
-        // 🔐 Sabse pehle permission lelo — purane kaam ko delete na karo bina pooche
-        const action = await confirmProjectChange(res.blueprint, targetThread);
-        if (action === "new") {
-          res.blueprint.simulator = ensureSimulator(res.blueprint);
-          targetThread.blueprint = res.blueprint;
-          targetThread.title = res.blueprint.title;
-          syncSimToBlueprint(res.blueprint);
-          resetProjectLocalState();
-          showToast("Naya project shuru hua — purana thread save hai (threads list se wapas laa sakte ho).");
-        } else if (action === "add") {
-          // Purane project ko hi rakho; AI ka sujhav chat mein maujood hai, user baat jari rakhe
-          showToast("Purane project ka kaam safe hai — AI se feature ki baat jari rakho.");
-        }
-        // "cancel" → AI ka blueprint discard, purana project barqarar
+        // Naya blueprint seedha active project banao. Purana thread list mein
+        // safe rehta hai, isliye confirmation popup ki zaroorat nahi.
+        res.blueprint.simulator = ensureSimulator(res.blueprint);
+        targetThread.blueprint = res.blueprint;
+        targetThread.title = res.blueprint.title;
+        syncSimToBlueprint(res.blueprint);
+        resetProjectLocalState();
+        showToast("Naya project shuru ho gaya — purana thread safe hai.");
       } else if (changed) {
         // Background/allied thread switch — apply silently (active thread nahi hai)
         res.blueprint.simulator = ensureSimulator(res.blueprint);
