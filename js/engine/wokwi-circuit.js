@@ -324,7 +324,10 @@ export function buildWokwiDiagram(bp, opts = {}) {
       editor: "wokwi",
       parts,
       connections,
-      serialMonitor: { display: "always", newline: "lf" },
+      // Hide the embedded simulator's own serial monitor panel so its white output box
+      // never sits inside/over the circuit — real serial bytes still stream to our
+      // separate "Asli Output — Seedha Samjho" card below the circuit.
+      serialMonitor: { display: "never", newline: "lf" },
     },
     meta: {
       board: profile,
@@ -332,7 +335,11 @@ export function buildWokwiDiagram(bp, opts = {}) {
       wireCount: connections.length,
       sensorControl: sc,
       hint: circuit.hint,
-      diagramJson: JSON.stringify({ version: 1, author: "JugaadLab Studio", editor: "wokwi", parts, connections }, null, 2),
+      diagramJson: JSON.stringify(
+        { version: 1, author: "JugaadLab Studio", editor: "wokwi", parts, connections, serialMonitor: { display: "never", newline: "lf" } },
+        null,
+        2
+      ),
     },
   };
 }

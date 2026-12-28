@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { isPartOwned, calculateBom, detectBlueprintId, buildCustomBlueprint, runOfflineMentor } from "../js/engine/matcher.js";
 import { analyzeCircuitSafety } from "../js/engine/validator.js";
 import { renderMarkdown } from "../js/engine/markdown.js";
@@ -13,6 +14,7 @@ import {
   explainWokwiLine,
 } from "../js/engine/wokwi-circuit.js";
 import { computeDiagramLayout, buildSchematicSvg } from "../js/engine/diagram.js";
+import { buildRealCircuitSvg } from "../js/engine/circuit-render.js";
 import { ensureSimulator, evaluateSimState } from "../js/engine/simulator.js";
 import { detectSimScene, describeGloveGesture } from "../js/engine/sim-stage.js";
 import { parseJsonBackup } from "../js/engine/exporter.js";
@@ -876,6 +878,47 @@ await test("Real Wokwi serial output is explained in friendly Hinglish and XSS-s
   const xss = explainWokwiLine("<img src=x onerror=alert(1)> Ready");
   assert.ok(!xss.includes("<img"));
   assert.ok(xss.includes("&lt;img"));
+});
+
+await test("Embedded serial monitor is hidden so output stays in the card below the circuit", () => {
+  const hardware = Object.keys(BLUEPRINTS).filter((id) => resolveBoardProfile(BLUEPRINTS[id]));
+  for (const id of hardware) {
+    const built = buildWokwiDiagram(BLUEPRINTS[id]);
+    assert.equal(built.diagram.serialMonitor.display, "never", `${id} must hide Wokwi's white serial panel`);
+    const json = JSON.parse(built.meta.diagramJson);
+    assert.equal(json.serialMonitor.display, "never", `${id} uploaded diagram must hide it too`);
+  }
+});
+
+await test("PDF circuit renderer draws the EXACT real parts & wires and is XSS-safe", () => {
+  const hardware = Object.keys(BLUEPRINTS).filter((id) => resolveBoardProfile(BLUEPRINTS[id]));
+  for (const id of hardware) {
+    const { diagram } = buildWokwiDiagram(BLUEPRINTS[id]);
+    const svg = buildRealCircuitSvg(diagram, { width: 1084, height: 520 });
+    assert.ok(svg.startsWith("<svg") && svg.endsWith("</svg>"), `${id} standalone SVG`);
+    assert.ok(svg.includes("Asli Circuit"), `${id} title`);
+    for (const p of diagram.parts) {
+      assert.ok(svg.includes(p.id), `${id} must draw part ${p.id}`);
+    }
+    const wireCount = (svg.match(/<path d="M /g) || []).length;
+    assert.ok(wireCount >= diagram.connections.length, `${id} must draw every real wire`);
+  }
+  const evil = buildWokwiDiagram(BLUEPRINTS["plant-watering"]).diagram;
+  evil.parts[1].attrs.label = '<img src=x onerror="alert(1)">';
+  const safe = buildRealCircuitSvg(evil);
+  assert.ok(!safe.includes("<img"), "SVG must never inject raw HTML");
+  assert.ok(safe.includes("&lt;img"), "SVG must escape hostile text");
+});
+
+await test("Real Circuit screen hides Wokwi branding, green controls & keeps output below", () => {
+  const src = readFileSync(new URL("../js/app.js", import.meta.url), "utf8");
+  const tab = src.slice(src.indexOf("function renderTestLabTab"), src.indexOf("function stopStageLoop"));
+  assert.ok(!/Powered by Wokwi|<strong>Wokwi<\/strong>|Wokwi\.com|Wokwi Asli/.test(tab), "no visible Wokwi branding");
+  assert.ok(!/btn-wokwi-pause|btn-wokwi-restart/.test(tab), "no duplicate pause/restart buttons");
+  assert.ok(tab.includes("⬇ Circuit ka Asli Output"), "friendly output card sits below the circuit");
+  assert.ok(tab.includes("btn-wokwi-lock"), "lock/unlock stays available");
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  assert.ok(/top:\s*-90px/.test(css), "embedded top header & green controls are cropped out");
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);

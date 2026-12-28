@@ -6,6 +6,8 @@
 
 import { calculateBom } from "./matcher.js";
 import { buildSchematicSvg } from "./diagram.js";
+import { buildRealCircuitSvg } from "./circuit-render.js";
+import { buildWokwiDiagram } from "./wokwi-circuit.js";
 import { analyzeCircuitSafety } from "./validator.js";
 import { renderStageSnapshotCanvas } from "./sim-stage.js";
 
@@ -134,10 +136,12 @@ function getBriefSections(bp) {
 }
 
 /** Generates and downloads a REAL multi-page binary `.pdf` report! */
-export async function downloadRealPdfReport(bp, ownedPartIds = [], simValue = null) {
+export async function downloadRealPdfReport(bp, ownedPartIds = [], simValue = null, realCircuitDiagram = null) {
   const bom = calculateBom(bp, ownedPartIds);
   const safety = analyzeCircuitSafety(bp);
   const brief = getBriefSections(bp);
+  // Same real circuit as the Asli Circuit Lab — exact parts & pin-to-pin wires.
+  const circuitDiagram = realCircuitDiagram || buildWokwiDiagram(bp)?.diagram || null;
   const W = 1240, H = 1754; // Crisp 150 DPI A4
   const pages = [];
 
@@ -219,9 +223,9 @@ export async function downloadRealPdfReport(bp, ownedPartIds = [], simValue = nu
   const c2 = p2.ctx;
   c2.fillStyle = "#0f172a";
   c2.font = "800 32px system-ui, sans-serif";
-  c2.fillText("5. Realistic Wiring Schematic", 64, 78);
+  c2.fillText(circuitDiagram ? "5. Asli Circuit — Real Parts & Wiring" : "5. Realistic Wiring Schematic", 64, 78);
 
-  const svgMarkup = buildSchematicSvg(bp);
+  const svgMarkup = circuitDiagram ? buildRealCircuitSvg(circuitDiagram, { width: W - 128, height: 520 }) : buildSchematicSvg(bp);
   const svgImg = await svgToImage(svgMarkup);
   rrect(c2, 64, 102, W - 128, 520, 16);
   c2.fillStyle = "#f8fafc";

@@ -949,10 +949,6 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
   font-size: 11.5px; font-weight: 600; color: var(--text-muted);
 }
 .wokwi-compile-info .tl-check { color: var(--emerald); font-weight: 800; }
-.wokwi-brand-inline {
-  display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 999px;
-  background: #1e293b; color: #38bdf8; font-size: 10.5px; font-weight: 800; letter-spacing: .2px;
-}
 .wokwi-shell {
   border: 1px solid var(--border-strong); border-radius: var(--radius-md); overflow: hidden;
   background: #111827; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
@@ -979,7 +975,13 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
 .wokwi-frame-wrap {
   position: relative; width: 100%; height: 470px; overflow: hidden; background: #0b1220;
 }
-.wokwi-frame-wrap iframe { display: block; width: 100%; height: 100%; border: 0; }
+/* Crop the embedded simulator's own top header (40px) and green play/stop/refresh
+   control strip (~50px) so ONLY the real circuit canvas is visible. Its built-in
+   serial monitor is disabled too — output appears in our card below the circuit. */
+.wokwi-frame-wrap iframe {
+  position: absolute; top: -90px; left: 0; display: block;
+  width: 100%; height: calc(100% + 90px); border: 0;
+}
 .wokwi-lock-overlay {
   position: absolute; inset: 0; z-index: 2; background: transparent;
   display: flex; align-items: flex-end; justify-content: center; padding: 12px;

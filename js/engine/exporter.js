@@ -6,6 +6,8 @@
 
 import { calculateBom } from "./matcher.js";
 import { buildSchematicSvg } from "./diagram.js";
+import { buildRealCircuitSvg } from "./circuit-render.js";
+import { buildWokwiDiagram } from "./wokwi-circuit.js";
 import { analyzeCircuitSafety } from "./validator.js";
 import { escapeHtml } from "./markdown.js";
 
@@ -29,7 +31,8 @@ export function buildShopListText(blueprint, ownedPartIds = []) {
 export function openPrintableReport(blueprint, ownedPartIds = []) {
   const bom = calculateBom(blueprint, ownedPartIds);
   const safety = analyzeCircuitSafety(blueprint);
-  const svg = buildSchematicSvg(blueprint);
+  const realDiagram = buildWokwiDiagram(blueprint)?.diagram || null;
+  const svg = realDiagram ? buildRealCircuitSvg(realDiagram, { width: 1000, height: 480 }) : buildSchematicSvg(blueprint);
 
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
 <title>${escapeHtml(blueprint.title)} — Engineering Guide</title>
@@ -58,7 +61,7 @@ export function openPrintableReport(blueprint, ownedPartIds = []) {
 <table><tr><th>Component</th><th>Qty</th><th>Status</th><th>Est. Cost</th><th>Purpose</th></tr>
 ${bom.rows.map((r) => `<tr><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.qty)}</td><td><span class="badge ${r.category === "addon" ? "addon" : r.owned ? "ok" : "miss"}">${r.category === "addon" ? "ADD-ON" : r.owned ? "OWNED" : "BUY"}</span></td><td>₹${escapeHtml(r.costInr)}</td><td>${escapeHtml(r.purpose)}</td></tr>`).join("")}
 </table>
-<h2>3. Auto-Layout Schematic Diagram</h2><div class="diagram">${svg}</div>
+<h2>3. ${realDiagram ? "Asli Circuit — Real Parts &amp; Wiring" : "Auto-Layout Schematic Diagram"}</h2><div class="diagram">${svg}</div>
 <h2>4. Safety &amp; Smoke-Prevention Checklist</h2>
 <ul>${(blueprint.safetyWarnings || []).map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>
 <h2>5. Non-Blocking Source Code (${escapeHtml((blueprint.codeLanguage || "cpp").toUpperCase())})</h2>
