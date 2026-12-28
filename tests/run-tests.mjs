@@ -14,7 +14,7 @@ import {
   explainWokwiLine,
 } from "../js/engine/wokwi-circuit.js";
 import { computeDiagramLayout, buildSchematicSvg } from "../js/engine/diagram.js";
-import { buildRealCircuitSvg } from "../js/engine/circuit-render.js";
+import { buildRealCircuitSvg, describeRealWires, describeWirePurpose } from "../js/engine/circuit-render.js";
 import { ensureSimulator, evaluateSimState } from "../js/engine/simulator.js";
 import { detectSimScene, describeGloveGesture } from "../js/engine/sim-stage.js";
 import { parseJsonBackup } from "../js/engine/exporter.js";
@@ -919,6 +919,52 @@ await test("Real Circuit screen hides Wokwi branding, green controls & keeps out
   assert.ok(tab.includes("btn-wokwi-lock"), "lock/unlock stays available");
   const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
   assert.ok(/top:\s*-90px/.test(css), "embedded top header & green controls are cropped out");
+});
+
+await test("PDF real circuit has spacious non-overlapping parts, clear numbered wires & roles", () => {
+  const hardware = Object.keys(BLUEPRINTS).filter((id) => resolveBoardProfile(BLUEPRINTS[id]));
+  for (const id of hardware) {
+    const { diagram } = buildWokwiDiagram(BLUEPRINTS[id]);
+    const svg = buildRealCircuitSvg(diagram, { width: 1112, height: 780 });
+    const wires = describeRealWires(diagram);
+    const rects = [...svg.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="9"/g)]
+      .map((m) => ({ x: +m[1], y: +m[2], w: +m[3], h: +m[4] }));
+    assert.equal(rects.length, diagram.parts.length, `${id}: one card per part`);
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        const a = rects[i], b = rects[j];
+        const dx = Math.max(a.x - (b.x + b.w), b.x - (a.x + a.w));
+        const dy = Math.max(a.y - (b.y + b.h), b.y - (a.y + a.h));
+        assert.ok(dx >= 12 || dy >= 12, `${id}: parts ${i} & ${j} must have >=12px gap`);
+      }
+    }
+    const badges = [...svg.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="8\.2"/g)]
+      .map((m) => ({ x: +m[1], y: +m[2] }));
+    assert.equal(badges.length, wires.length, `${id}: every wire gets a numbered badge`);
+    for (const badge of badges) {
+      for (const r of rects) {
+        assert.ok(!(badge.x > r.x - 8 && badge.x < r.x + r.w + 8 && badge.y > r.y - 8 && badge.y < r.y + r.h + 8),
+          `${id}: badge must not cover a part card`);
+      }
+    }
+    for (let i = 0; i < badges.length; i++) {
+      for (let j = i + 1; j < badges.length; j++) {
+        assert.ok(Math.hypot(badges[i].x - badges[j].x, badges[i].y - badges[j].y) >= 17,
+          `${id}: wire badges must not overlap`);
+      }
+    }
+    for (const w of wires) {
+      assert.ok(svg.includes(`${w.num}. ${w.from} → ${w.to}`), `${id}: wire guide must list ${w.label}`);
+    }
+    assert.ok(/Brain: code chalaata hai|Brain \+ WiFi controller/.test(svg), `${id}: board role must be readable`);
+    assert.ok(svg.includes("Wire Guide"), `${id}: numbered wire guide present`);
+  }
+  assert.match(describeWirePurpose("uno:GND.1", "relay1:GND"), /Ground/);
+  assert.match(describeWirePurpose("uno:5V", "pot1:VCC"), /Power/);
+  assert.match(describeWirePurpose("uno:A0", "pot1:SIG"), /Sensor/);
+  const pdf = readFileSync(new URL("../js/engine/pdf-gen.js", import.meta.url), "utf8");
+  assert.ok(!/\bwirePurpose\(/.test(pdf), "PDF generator must not call a missing helper");
+  assert.ok(pdf.includes("w.purpose"), "PDF Page 3 uses each wire's purpose");
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);

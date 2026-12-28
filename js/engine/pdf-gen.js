@@ -6,7 +6,7 @@
 
 import { calculateBom } from "./matcher.js";
 import { buildSchematicSvg } from "./diagram.js";
-import { buildRealCircuitSvg } from "./circuit-render.js";
+import { buildRealCircuitSvg, describeRealWires } from "./circuit-render.js";
 import { buildWokwiDiagram } from "./wokwi-circuit.js";
 import { analyzeCircuitSafety } from "./validator.js";
 import { renderStageSnapshotCanvas } from "./sim-stage.js";
@@ -225,50 +225,50 @@ export async function downloadRealPdfReport(bp, ownedPartIds = [], simValue = nu
   c2.font = "800 32px system-ui, sans-serif";
   c2.fillText(circuitDiagram ? "5. Asli Circuit — Real Parts & Wiring" : "5. Realistic Wiring Schematic", 64, 78);
 
-  const svgMarkup = circuitDiagram ? buildRealCircuitSvg(circuitDiagram, { width: W - 128, height: 520 }) : buildSchematicSvg(bp);
+  const svgMarkup = circuitDiagram ? buildRealCircuitSvg(circuitDiagram, { width: W - 128, height: 780 }) : buildSchematicSvg(bp);
   const svgImg = await svgToImage(svgMarkup);
-  rrect(c2, 64, 102, W - 128, 520, 16);
+  rrect(c2, 64, 102, W - 128, 780, 16);
   c2.fillStyle = "#f8fafc";
   c2.fill();
   c2.strokeStyle = "#cbd5e1";
   c2.lineWidth = 2;
   c2.stroke();
   if (svgImg) {
-    const ratio = Math.min((W - 156) / svgImg.width, 492 / svgImg.height);
+    const ratio = Math.min((W - 156) / svgImg.width, 756 / svgImg.height);
     const dw = svgImg.width * ratio;
     const dh = svgImg.height * ratio;
-    c2.drawImage(svgImg, (W - dw) / 2, 116 + (492 - dh) / 2, dw, dh);
+    c2.drawImage(svgImg, (W - dw) / 2, 114 + (756 - dh) / 2, dw, dh);
   }
 
-  let y2 = 674;
+  let y2 = 908;
   c2.fillStyle = "#1d4ed8";
-  c2.font = "800 28px system-ui, sans-serif";
+  c2.font = "800 26px system-ui, sans-serif";
   c2.fillText(`6. Bill of Materials  (Core: ₹${bom.totalCoreInr}  |  To Buy: ₹${bom.missingToBuyInr})`, 64, y2);
-  y2 += 38;
-  c2.font = "600 20px system-ui, sans-serif";
+  y2 += 32;
+  c2.font = "600 18px system-ui, sans-serif";
   for (const r of bom.rows.slice(0, 10)) {
-    rrect(c2, 64, y2 - 22, W - 128, 36, 8);
+    rrect(c2, 64, y2 - 20, W - 128, 30, 7);
     c2.fillStyle = r.owned ? "#ecfdf5" : "#f8fafc";
     c2.fill();
     c2.fillStyle = "#0f172a";
-    c2.fillText(`${r.name} (×${r.qty})`, 82, y2 + 2);
+    c2.fillText(`${r.name} (×${r.qty})`, 82, y2 + 1);
     c2.fillStyle = r.owned ? "#047857" : "#be123c";
-    c2.fillText(`${r.owned ? "OWNED" : "BUY"} · ₹${r.costInr}`, W - 260, y2 + 2);
-    y2 += 42;
+    c2.fillText(`${r.owned ? "OWNED" : "BUY"} · ₹${r.costInr}`, W - 260, y2 + 1);
+    y2 += 34;
   }
 
-  y2 += 26;
+  y2 += 20;
   c2.fillStyle = "#047857";
-  c2.font = "800 28px system-ui, sans-serif";
+  c2.font = "800 26px system-ui, sans-serif";
   c2.fillText("7. Top Viva / Judge Q&A", 64, y2);
-  y2 += 40;
+  y2 += 34;
   for (const qa of (bp.vivaQA || []).slice(0, 4)) {
     c2.fillStyle = "#0f172a";
-    c2.font = "700 21px system-ui, sans-serif";
-    y2 = wrapText(c2, `Q: ${qa.question}`, 64, y2, W - 128, 29, 2);
+    c2.font = "700 18px system-ui, sans-serif";
+    y2 = wrapText(c2, `Q: ${qa.question}`, 64, y2, W - 128, 25, 2);
     c2.fillStyle = "#334155";
-    c2.font = "500 20px system-ui, sans-serif";
-    y2 = wrapText(c2, `A: ${qa.answer}`, 80, y2, W - 144, 28, 3) + 16;
+    c2.font = "500 17px system-ui, sans-serif";
+    y2 = wrapText(c2, `A: ${qa.answer}`, 80, y2, W - 144, 24, 2) + 11;
     if (y2 > H - 100) break;
   }
 
@@ -280,41 +280,54 @@ export async function downloadRealPdfReport(bp, ownedPartIds = [], simValue = nu
   // ---------- PAGE 3: Pin-to-Pin Wiring Table + Clean Source Code + Judge Pitch ----------
   const p3 = makePage();
   const c3 = p3.ctx;
+  const wireRows = circuitDiagram
+    ? describeRealWires(circuitDiagram).map((w) => ({ ...w, fromPin: w.from, toPin: w.to, note: w.purpose }))
+    : (bp.wiring || []).map((w, i) => ({ num: i + 1, fromPin: w.fromPin, toPin: w.toPin, color: w.color || "blue", note: w.note || "" }));
   c3.fillStyle = "#1d4ed8";
   c3.font = "800 30px system-ui, sans-serif";
-  c3.fillText("8. Pin-to-Pin Wiring Table", 64, 78);
+  c3.fillText(circuitDiagram ? "8. Numbered Wire Guide — Badge se Wire Match karo" : "8. Pin-to-Pin Wiring Table", 64, 78);
   let y3 = 114;
-  c3.font = "700 19px system-ui, sans-serif";
+  c3.font = "700 18px system-ui, sans-serif";
   rrect(c3, 64, y3 - 22, W - 128, 34, 6);
   c3.fillStyle = "#eff6ff";
   c3.fill();
   c3.fillStyle = "#1d4ed8";
-  c3.fillText("From Pin", 80, y3 + 1);
-  c3.fillText("To Pin", 330, y3 + 1);
-  c3.fillText("Wire Color", 580, y3 + 1);
-  c3.fillText("Note", 760, y3 + 1);
+  c3.fillText("No.", 80, y3 + 1);
+  c3.fillText("From Pin", 150, y3 + 1);
+  c3.fillText("To Pin", 410, y3 + 1);
+  c3.fillText("Wire Color", 680, y3 + 1);
+  c3.fillText("Kaam", 870, y3 + 1);
   y3 += 38;
-  c3.font = "500 18px ui-monospace, monospace";
-  for (const w of (bp.wiring || []).slice(0, 12)) {
-    rrect(c3, 64, y3 - 20, W - 128, 30, 5);
+  const PDF_WIRE_COLORS = { red: "#dc2626", black: "#1e293b", blue: "#2563eb", green: "#16a34a", amber: "#d97706", orange: "#ea580c", gray: "#94a3b8", purple: "#7c3aed", yellow: "#ca8a04" };
+  for (const w of wireRows.slice(0, 20)) {
+    rrect(c3, 64, y3 - 19, W - 128, 28, 5);
     c3.fillStyle = "#f8fafc";
     c3.fill();
+    c3.fillStyle = "#1d4ed8";
+    c3.font = "800 17px system-ui, sans-serif";
+    c3.fillText(`${w.num}`, 82, y3 + 1);
+    c3.fillStyle = PDF_WIRE_COLORS[String(w.color || "gray").toLowerCase()] || "#64748b";
+    c3.beginPath(); c3.arc(132, y3 - 5, 6, 0, Math.PI * 2); c3.fill();
     c3.fillStyle = "#0f172a";
-    c3.fillText(String(w.fromPin || "—").slice(0, 16), 80, y3 + 1);
-    c3.fillText(String(w.toPin || "—").slice(0, 16), 330, y3 + 1);
-    c3.fillText(String(w.color || "blue").toUpperCase(), 580, y3 + 1);
+    c3.font = "600 17px ui-monospace, monospace";
+    c3.fillText(String(w.fromPin || "—").slice(0, 18), 150, y3 + 1);
+    c3.fillText("→", 386, y3 + 1);
+    c3.fillText(String(w.toPin || "—").slice(0, 18), 410, y3 + 1);
+    c3.font = "700 17px system-ui, sans-serif";
+    c3.fillText(String(w.color || "blue").toUpperCase(), 680, y3 + 1);
     c3.fillStyle = "#475569";
-    c3.fillText(String(w.note || "").slice(0, 28), 760, y3 + 1);
-    y3 += 34;
+    c3.font = "500 17px system-ui, sans-serif";
+    c3.fillText(String(w.note || "").slice(0, 22), 870, y3 + 1);
+    y3 += 30;
   }
 
-  y3 += 28;
+  y3 += 24;
   c3.fillStyle = "#047857";
   c3.font = "800 30px system-ui, sans-serif";
   c3.fillText(`9. Source Code (${String(bp.codeLanguage || "CPP").toUpperCase()})`, 64, y3);
   y3 += 22;
-  const codeLines = String(bp.code || "// No code included").split("\n").slice(0, 38);
-  const codeBoxH = Math.min(820, Math.max(220, codeLines.length * 21 + 36));
+  const codeLines = String(bp.code || "// No code included").split("\n").slice(0, 34);
+  const codeBoxH = Math.min(680, Math.max(220, codeLines.length * 21 + 36));
   rrect(c3, 64, y3, W - 128, codeBoxH, 14);
   c3.fillStyle = "#0f172a";
   c3.fill();
