@@ -1045,3 +1045,156 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
 .is-home #btn-send { display: inline-flex; flex-direction: row; align-items: center; justify-content: center; white-space: nowrap; width: auto; margin-left: auto; padding: 0 16px; gap: 6px; }
 .is-home #btn-send::after { content: "Blueprint banao"; font-size: 13.5px; font-weight: 700; }
 .is-home .welcome-yt-link { margin-top: 18px; }
+/* 🆕 Project-change permission dialog — purana kaam kabhi bina pooche delete nahi hota */
+.project-change-dialog {
+  position: fixed; inset: 0; display: grid; place-items: center; z-index: 140; padding: 14px;
+}
+.project-change-backdrop {
+  position: fixed; inset: 0; background: rgba(2, 6, 23, 0.6); backdrop-filter: blur(4px);
+}
+.project-change-card {
+  width: 100%; max-width: 520px; max-height: 88vh; display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+  box-shadow: var(--shadow-md); overflow: hidden;
+  animation: jl-dialog-in 240ms ease-out;
+}
+.project-change-header {
+  padding: 16px 18px; border-bottom: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.project-change-title { margin: 0; font-size: 17px; font-weight: 800; }
+.project-change-sub { margin: 0; font-size: 13px; color: var(--text-soft); }
+.project-change-body { padding: 16px 18px; }
+.project-change-body p { margin: 0 0 14px; font-size: 13.5px; line-height: 1.5; }
+.project-change-footer {
+  padding: 12px 18px; border-top: 1px solid var(--border);
+  display: flex; gap: 8px; justify-content: flex-end;
+}
+.project-change-btn {
+  border: 0; border-radius: 10px; padding: 10px 16px; font-size: 13px; font-weight: 700;
+  cursor: pointer;
+}
+.project-change-btn-cancel { background: var(--surface-elev); color: var(--text); }
+.project-change-btn-add { background: var(--accent-soft); color: var(--accent); }
+.project-change-btn-new { background: var(--accent); color: #fff; }
+
+@keyframes jl-dialog-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Clearer, warmer AI answers: color marks the important bits without coloring
+   whole paragraphs, so long project instructions stay easy to scan. */
+.msg-row.assistant .msg-bubble {
+  border-color: color-mix(in srgb, var(--accent) 16%, var(--border));
+  box-shadow: 0 5px 18px rgba(15, 23, 42, 0.045);
+}
+.msg-row.user .msg-bubble {
+  background: linear-gradient(135deg, var(--accent), #4f46e5);
+  box-shadow: 0 5px 16px rgba(37, 99, 235, 0.2);
+}
+.msg-row.assistant .md-h {
+  position: relative;
+  margin: 14px 0 7px;
+  padding: 7px 10px 7px 12px;
+  border-radius: 0 9px 9px 0;
+  border-left: 3px solid var(--accent);
+  background: linear-gradient(90deg, var(--accent-soft), transparent 92%);
+  color: var(--accent);
+  line-height: 1.4;
+}
+.msg-row.assistant .md-p strong,
+.msg-row.assistant .md-list strong {
+  color: var(--accent);
+  font-weight: 750;
+  background: var(--accent-soft);
+  border-radius: 4px;
+  padding: 0 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.msg-row.assistant .md-list {
+  margin: 6px 0 10px;
+  padding-left: 0;
+  list-style: none;
+}
+.msg-row.assistant .md-list li {
+  position: relative;
+  margin: 5px 0;
+  padding: 2px 0 2px 19px;
+  line-height: 1.55;
+}
+.msg-row.assistant ul.md-list li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.72em;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), #10b981);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.msg-row.assistant ol.md-list { counter-reset: answer-step; }
+.msg-row.assistant ol.md-list li { counter-increment: answer-step; }
+.msg-row.assistant ol.md-list li::before {
+  content: counter(answer-step);
+  position: absolute;
+  left: 0;
+  top: 2px;
+  width: 15px;
+  height: 15px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 9px;
+  font-weight: 800;
+}
+.msg-row.assistant .md-quote {
+  border-left-width: 4px;
+  background: linear-gradient(100deg, var(--accent-soft), var(--surface-2));
+  color: var(--text-muted);
+  padding: 10px 13px;
+}
+.msg-row.assistant .md-code {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 20%, var(--border));
+  font-weight: 650;
+}
+.msg-row.assistant .md-code-wrap {
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  box-shadow: 0 8px 22px rgba(2, 6, 23, 0.12);
+}
+.msg-row.assistant .md-code-head {
+  background: linear-gradient(90deg, #172554, #0f172a);
+}
+.suggestion-card,
+.starter-card,
+.action-pill,
+.chip-btn,
+.msg-act-btn {
+  transition: transform 160ms ease, border-color 160ms ease, background-color 160ms ease,
+    box-shadow 160ms ease, color 160ms ease;
+}
+.suggestion-card:hover,
+.starter-card:hover { transform: translateY(-2px); }
+.msg-act-btn:focus-visible,
+.suggestion-card:focus-visible,
+.starter-card:focus-visible,
+.action-pill:focus-visible,
+.chip-btn:focus-visible,
+.project-change-btn:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

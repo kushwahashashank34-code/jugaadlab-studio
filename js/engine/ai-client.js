@@ -102,11 +102,14 @@ function detectsSuggestionRequest(text) {
 function detectsProjectChange(text, currentBp) {
   if (!currentBp) return true;
   const q = String(text || "").trim();
-  // Explicit new project intent or switching to a different project/feature idea
-  if (/\b(new project|naya project|make a|build a|create a|banate hai|banana hai|banao|design a|idea:|project:|batao|samjhao|alarm|robot|sensor|tracker|detector|helmet|monitor|system|car|lamp|fan|lock|door|gate|meter|clock|station|charger|irrigation|watering|dustbin|drone|radar|scanner)\b/i.test(q)) {
-    // Avoid resetting blueprint on pure short follow-ups that reference current project ("is project ka code do")
-    if (/\b(is project|this project|iska|iske|iski|same project|above|code do|wiring|viva|error|modify|upgrade)\b/i.test(q)) {
-      return /\b(upgrade|add|feature|extra|naya feature|convert|switch)\b/i.test(q);
+  // Explicit new-project / switch intent only. Routine troubleshooting words
+  // (sensor, system, alarm, monitor, lamp, fan, error, code, wiring…) must NOT
+  // silently wipe the student's current work — they are follow-ups about the
+  // active project unless the student clearly says "new project".
+  if (/\b(naya project|new project|make a|build a|create a|banate hai|banana hai|banao|design a|start a|shuru karo|project banay|koi naya|different project|alag project)\b/i.test(q)) {
+    // Pure short follow-ups referencing the current project should NOT reset
+    if (/\b(is project|this project|iska|iske|iski|same project|above|code do|wiring|viva|error|bug|fix|modify|upgrade|add feature|feature add)\b/i.test(q)) {
+      return /\b(naya project|new project|switch|convert|change project|alag project|start a|shuru karo)\b/i.test(q);
     }
     return true;
   }
@@ -192,6 +195,11 @@ Include the exact count requested (or 5 great unique ideas if not specified).`
     ? `Active workbench project (for context only): "${currentBp.title}". If the student asks a follow-up about it, help them with it. IMPORTANT: If the student asks about ANY DIFFERENT topic, new project, science/math/coding doubt, or general question, ALWAYS answer it freely, helpfully, and completely! NEVER refuse or tell them to stay on the previous topic.`
     : "";
 
+  // Pehle student se unka plan aur feature pooche, tabhi blueprint banaye — purana kaam delete na ho.
+  const planRule = currentBp
+    ? `BEFORE proposing any new blueprint or big change to the active project, ALWAYS ask the student in simple Hinglish: "Kya feature add karna hai? Is project ke baare mein kya plan hai?" Wait for their answer; only then suggest changes. Never delete or overwrite their current work without asking.`
+    : "";
+
   const bpRule = needBlueprint
     ? `At the VERY END of your reply, append ONE hidden compact \`\`\`json blueprint block for THIS exact project (the app hides it from chat and INSTANTLY powers Diagram, Animated Live Sim, Parts, Safety, Code & Viva tabs):
 {"title":"","domain":"","mcu":"arduino-uno|esp32|software","logicVoltage":"5V|3.3V|N/A","difficulty":"","estimatedTime":"","projectBrief":"","pastProblem":"","solutionSummary":"","keyFeatures":[""],"benefits":[""],"pitchScript":"","simSpec":{"actorLabel":"","deviceLabel":"","sensorName":"","outputName":"","idleText":"","activeText":""},"components":[{"name":"","qty":"1","purpose":"","category":"core|addon","costInr":100,"voltage":"5V","currentMa":20}],"substitutes":[{"missingPart":"","useInstead":"","howToAdapt":""}],"safetyWarnings":[""],"diagramModules":[{"id":"","label":"","role":"input|mcu|output|power","voltage":"5V","pins":[""]}],"wiring":[{"from":"","fromPin":"","to":"","toPin":"","color":"red|black|blue|green|amber","note":""}],"codeLanguage":"cpp|javascript|python","code":"","setupSteps":[""],"optimizationTips":[""],"upgrades":[{"level":"","title":"","details":""}],"dataStorage":"","realLifeUses":[""],"vivaQA":[{"question":"","answer":""}],"simulator":{"scene":"dustbin|car|glove|launcher|plant|gas|blind-stick|door|solar|drone|traffic|parking|radar|arm|home|water-tank|custom","sensorLabel":"","unit":"","min":0,"max":100,"initial":40,"threshold":60,"compare":"gt|lt","secondaryLabel":"Power OK","oledTitle":"","relayLabel":"","ledLabel":"Status LED","buzzerLabel":"","servoLabel":""}}
@@ -203,6 +211,7 @@ NEVER refuse a valid topic switch: students can ask about ANY project, coding er
 ${langRule}
 ${mathRule}
 ${currentProjectLine}
+${planRule}
 Student's Lab Kit (already owned): ${ownedLabels}.
 ${lengthRule}
 ${codeRule}
@@ -478,10 +487,13 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
     if (parsedBlueprint) {
       nextBlueprint = parsedBlueprint;
     } else if (shouldUpdateBlueprint) {
+      // Only switch projects on explicit new-project intent (detectsProjectChange already
+      // filters out routine follow-ups). Never fall back to offline mentor here — that
+      // fabricates a bogus blueprint from a plain question.
       const detected = detectBlueprintId(effectiveMessage);
       if (detected !== "custom") {
         nextBlueprint = runOfflineMentor(thread, effectiveMessage, ownedPartIds, settings.language === "hindi" ? "hinglish" : settings.language).blueprint;
-      } else if (!thread.blueprint || /\b(new|naya|banate|banao|banana|make|build|create|design|alarm|robot|tracker|helmet|detector|station)\b/i.test(effectiveMessage)) {
+      } else if (/\b(new|naya|banate|banao|banana|make|build|create|design|alarm|robot|tracker|helmet|detector|station|garbage|car|lamp|fan|system|monitor|meter|clock|charger|irrigation|dustbin|drone|radar|scanner)\b/i.test(effectiveMessage)) {
         nextBlueprint = buildCustomBlueprint(effectiveMessage);
       }
     }
@@ -509,8 +521,13 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
     const fallback = runOfflineMentor(thread, effectiveMessage, ownedPartIds, settings.language === "hindi" ? "hinglish" : settings.language);
     const reason = err?.name === "AbortError" ? "Timed out" : (err?.message || "Network error");
     return {
-      ...fallback,
       reply: `> ⚠️ AI abhi connect nahi hua (${reason}) — offline mode me jawab diya hai.\n\n${fallback.reply}`,
+      // Never swap the active blueprint on a failure — keep the student's real project intact.
+      blueprint: null,
+      suggestions: [],
+      // This is a completed offline fallback, not a user-cancelled generation.
+      // handleSend() uses `aborted` to decide whether to show the reply at all.
+      aborted: false,
       modeLabel: "Offline Mode",
     };
   } finally {

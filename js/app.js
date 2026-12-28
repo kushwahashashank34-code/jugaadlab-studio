@@ -1568,6 +1568,48 @@ function renderAll() {
   renderWorkbench();
 }
 
+/**
+ * AI dwara naya/different blueprint propose karne pe purane kaam ko delete na karne ki
+ * permission le lo. Student ko 3 options: Naya project | Purane mein feature add | Cancel.
+ * Resolves "new" | "add" | "cancel".
+ */
+async function confirmProjectChange(newBp, currentThread) {
+  return new Promise((resolve) => {
+    const old = $("project-change-dialog");
+    if (old) old.remove();
+    const dlg = document.createElement("div");
+    dlg.id = "project-change-dialog";
+    dlg.className = "project-change-dialog";
+    dlg.innerHTML = `
+      <div class="project-change-backdrop"></div>
+      <div class="project-change-card">
+        <div class="project-change-header">
+          <div class="project-change-title">🆕 AI ne naya project blueprint taiyaar kiya hai</div>
+          <div class="project-change-title-big" style="font-size:15px;font-weight:700;color:var(--accent);margin-bottom:6px">${escapeHtml(newBp.title)}</div>
+          <div class="project-change-sub">Purane project ka code, wiring aur test result safe rahega. Kya karna hai?</div>
+        </div>
+        <div class="project-change-body">
+          <p><strong>1. Naya project shuru karo</strong> — purana thread save rahega, naya blueprint load hoga.</p>
+          <p><strong>2. Purane project mein feature add karo</strong> — purana project hi rakhenge, AI se feature ki baat jari rakhenge.</p>
+          <p><strong>3. Abhi nahi</strong> — AI ka ye blueprint discard kar denge, purana project barqarar rahega.</p>
+        </div>
+        <div class="project-change-footer">
+          <button type="button" class="project-change-btn project-change-btn-cancel" data-action="cancel">Abhi nahi</button>
+          <button type="button" class="project-change-btn project-change-btn-add" data-action="add">Purane mein feature add karo</button>
+          <button type="button" class="project-change-btn project-change-btn-new" data-action="new">Naya project shuru karo</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(dlg);
+    const onAction = (action) => {
+      dlg.remove();
+      resolve(action);
+    };
+    dlg.querySelectorAll("[data-action]").forEach((btn) => btn.addEventListener("click", () => onAction(btn.dataset.action)));
+    dlg.querySelector(".project-change-backdrop").addEventListener("click", () => onAction("cancel"));
+  });
+}
+
 async function handleSend(overrideText = null) {
   const input = $("composer-input");
   const text = (overrideText ?? input.value).trim();
@@ -1660,15 +1702,26 @@ async function handleSend(overrideText = null) {
       timestamp: Date.now(),
     });
     if (res.blueprint) {
-      res.blueprint.simulator = ensureSimulator(res.blueprint);
       const changed = !targetThread.blueprint || targetThread.blueprint.id !== res.blueprint.id || targetThread.blueprint.title !== res.blueprint.title;
-      targetThread.blueprint = res.blueprint;
-      if (changed) {
-        targetThread.title = res.blueprint.title;
-        if (state.activeThreadId === targetThreadId) {
+      if (changed && state.activeThreadId === targetThreadId) {
+        // 🔐 Sabse pehle permission lelo — purane kaam ko delete na karo bina pooche
+        const action = await confirmProjectChange(res.blueprint, targetThread);
+        if (action === "new") {
+          res.blueprint.simulator = ensureSimulator(res.blueprint);
+          targetThread.blueprint = res.blueprint;
+          targetThread.title = res.blueprint.title;
           syncSimToBlueprint(res.blueprint);
           resetProjectLocalState();
+          showToast("Naya project shuru hua — purana thread save hai (threads list se wapas laa sakte ho).");
+        } else if (action === "add") {
+          // Purane project ko hi rakho; AI ka sujhav chat mein maujood hai, user baat jari rakhe
+          showToast("Purane project ka kaam safe hai — AI se feature ki baat jari rakho.");
         }
+        // "cancel" → AI ka blueprint discard, purana project barqarar
+      } else if (changed) {
+        // Background/allied thread switch — apply silently (active thread nahi hai)
+        res.blueprint.simulator = ensureSimulator(res.blueprint);
+        targetThread.blueprint = res.blueprint;
       }
     }
     targetThread.updatedAt = Date.now();

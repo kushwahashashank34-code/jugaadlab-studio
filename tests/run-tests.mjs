@@ -331,11 +331,13 @@ await test("Maker tools compute resistor value, battery runtime, enclosure SVG &
 await test("Community API handles heartbeat, nearby filter, help chat, buy/sell market & DMs", async () => {
   const store = new Map();
   const env = { USER_DATA: { get: async (k) => store.get(k) || null, put: async (k, v) => store.set(k, v) } };
-  const call = (path, method = "GET", body = null) =>
+  const ownerToken = "student-u1-community-token-2026";
+  const peerToken = "student-u2-community-token-2026";
+  const call = (path, method = "GET", body = null, token = ownerToken) =>
     onRequestCommunity({
       request: new Request(`https://jugaadlab.pages.dev${path}`, {
         method,
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Community-Token": token },
         ...(body ? { body: JSON.stringify(body) } : {}),
       }),
       env,
@@ -354,7 +356,7 @@ await test("Community API handles heartbeat, nearby filter, help chat, buy/sell 
   const market = await call("/api/community/market?city=patna");
   assert.equal(market.listings.length, 1);
 
-  const dmSent = await call("/api/community/dm", "POST", { fromId: "u2", fromName: "Rahul", toId: "u1", text: "Available hai?" });
+  const dmSent = await call("/api/community/dm", "POST", { fromId: "u2", fromName: "Rahul", toId: "u1", text: "Available hai?" }, peerToken);
   assert.equal(dmSent.ok, true);
   const dm = await call("/api/community/dm?userId=u1&peerId=u2");
   assert.equal(dm.messages.length, 1);
@@ -367,8 +369,8 @@ await test("Community API handles heartbeat, nearby filter, help chat, buy/sell 
   const badRes = await onRequestCommunity({
     request: new Request("https://jugaadlab.pages.dev/api/community/room", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId: "u3", name: "Spam", text: "fuck spam" }),
+      headers: { "Content-Type": "application/json", "X-Community-Token": ownerToken },
+      body: JSON.stringify({ userId: "u1", name: "Spam", text: "fuck spam" }),
     }),
     env,
   });

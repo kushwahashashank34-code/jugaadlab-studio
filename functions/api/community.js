@@ -96,8 +96,9 @@ async function verifyOwnerToken(store, userId, request) {
   const token = String(request.headers.get("X-Community-Token") || "").trim();
   const tokens = await store.getJson("comm:tokens", {});
   const savedHash = tokens[userId];
-  // Backwards compatibility for legacy IDs with no registered token yet: require token on next heartbeat to bind.
-  if (!savedHash) return token.length >= 16;
+  // Every mutating/private route MUST present a valid registered token. No legacy
+  // fallback — an ID with no token bound is rejected until the owner registers one.
+  if (!savedHash) return false;
   if (!token) return false;
   const incomingHash = await sha256Hex(token);
   return incomingHash === savedHash;
@@ -105,7 +106,8 @@ async function verifyOwnerToken(store, userId, request) {
 
 async function registerOwnerToken(store, userId, request) {
   const token = String(request.headers.get("X-Community-Token") || "").trim();
-  if (!userId || token.length < 16) return true; // allow read-only legacy heartbeat
+  if (!userId) return true; // anonymous read-only heartbeat OK
+  if (token.length < 16) return false; // must present a real token to bind/write
   const tokens = await store.getJson("comm:tokens", {});
   const incomingHash = await sha256Hex(token);
   if (tokens[userId] && tokens[userId] !== incomingHash) return false;
@@ -205,10 +207,12 @@ export async function onRequestCommunity(context) {
       if (isEntityBanned(adminCfg, [userId])) {
         return json({ error: "You have been muted/banned from Community." }, 403);
       }
-      if (!(await verifyOwnerToken(store, userId, request)) && request.headers.get("X-Community-Token")) {
+      if (!(await verifyOwnerToken(store, userId, request))) {
         return json({ error: "Unauthorized profile token." }, 403);
       }
-      await registerOwnerToken(store, userId, request);
+      if (!(await registerOwnerToken(store, userId, request))) {
+        return json({ error: "Token mismatch — please re-verify your profile." }, 403);
+      }
       const name = cleanStr(body.name || "Maker", 40);
       const city = cleanStr(body.city || "", 40);
       const text = String(body.text || "").trim().slice(0, 500);
