@@ -12,6 +12,38 @@
 
 import { isArduinoSketch } from "./virtual-runner.js";
 
+// Curated, stable image URLs keep project guides visual without trusting an AI to
+// invent fragile image-search URLs. The model can request one with image:query.
+const VISUAL_IMAGE_MAP = {
+  project: "https://images.unsplash.com/photo-1518770660439-4636190af475?w=1400&q=85",
+  electronics: "https://images.unsplash.com/photo-1555664424-778a1e5e1b48?w=1200&q=85",
+  arduino: "https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=1200&q=85",
+  robotics: "https://images.unsplash.com/photo-1535378917042-10a22c95931a?w=1200&q=85",
+  sensor: "https://images.unsplash.com/photo-1518770660439-4636190af475?w=1200&q=85",
+  circuit: "https://images.unsplash.com/photo-1555664424-778a1e5e1b48?w=1200&q=85",
+  coding: "https://images.unsplash.com/photo-1515879218367-8466d910aaa4?w=1200&q=85",
+  science: "https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=1200&q=85",
+  solar: "https://images.unsplash.com/photo-1509391366360-2e959784a276?w=1200&q=85",
+  smartdustbin: "https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?w=1200&q=85",
+};
+
+function visualImageUrl(source) {
+  const key = String(source || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return VISUAL_IMAGE_MAP[key] || VISUAL_IMAGE_MAP.project;
+}
+
+function safeImageUrl(raw) {
+  const source = String(raw || "").trim();
+  if (/^image:/i.test(source)) return visualImageUrl(source.slice(6));
+  try {
+    const url = new URL(source);
+    if (url.protocol !== "https:") return "";
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
 export function escapeHtml(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -103,6 +135,7 @@ export function renderMarkdown(markdownText) {
 
   const lines = withPlaceholders.split("\n");
   const out = [];
+  let imageCount = 0;
   let inUl = false;
   let inOl = false;
 
@@ -124,6 +157,41 @@ export function renderMarkdown(markdownText) {
 
     if (!trimmed) {
       closeLists();
+      continue;
+    }
+
+    // Compact tag row: TAGS: Beginner Friendly | Arduino | Low Cost
+    const tagMatch = trimmed.match(/^(?:🏷️\s*)?TAGS?\s*:\s*(.+)$/i);
+    if (tagMatch) {
+      closeLists();
+      const tags = tagMatch[1].split(/\s*\|\s*|\s*,\s*/).map((tag) => tag.trim()).filter(Boolean).slice(0, 8);
+      out.push(`<div class="md-tags">${tags.map((tag, idx) => `<span class="md-tag md-tag-${idx % 5}">${formatInline(tag)}</span>`).join("")}</div>`);
+      continue;
+    }
+
+    // A standalone markdown image becomes a polished responsive visual card.
+    const imageMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (imageMatch) {
+      closeLists();
+      const url = safeImageUrl(imageMatch[2]);
+      if (url) {
+        const isHero = imageCount === 0 ? " md-image-hero" : "";
+        imageCount += 1;
+        out.push(`<figure class="md-image-card${isHero}"><img src="${escapeHtml(url)}" alt="${escapeHtml(imageMatch[1] || "Project visual")}" loading="lazy" referrerpolicy="no-referrer" /><figcaption>${formatInline(imageMatch[1] || "Project visual")}</figcaption></figure>`);
+      }
+      continue;
+    }
+
+    // GitHub-style tables are rendered as real responsive tables instead of
+    // three separated paragraphs with pipe characters.
+    if (i + 1 < lines.length && trimmed.includes("|") && /^\s*\|?\s*:?-{3,}/.test(lines[i + 1])) {
+      closeLists();
+      const cells = (value) => value.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+      const headers = cells(trimmed);
+      i += 1;
+      const rows = [];
+      while (i + 1 < lines.length && lines[i + 1].trim().includes("|")) rows.push(cells(lines[++i]));
+      out.push(`<div class="md-table-wrap"><table class="md-table"><thead><tr>${headers.map((cell) => `<th>${formatInline(cell)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr>${headers.map((_, idx) => `<td>${formatInline(row[idx] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
       continue;
     }
 
@@ -160,6 +228,8 @@ export function renderMarkdown(markdownText) {
       out.push(`<div class="md-pill ok">${formatInline(trimmed)}</div>`);
     } else if (trimmed.startsWith("❌")) {
       out.push(`<div class="md-pill miss">${formatInline(trimmed)}</div>`);
+    } else if (/^(?:⚠️|⚠|IMPORTANT|SAFETY NOTE|POWER NOTE)/i.test(trimmed)) {
+      out.push(`<div class="md-pill warn">${formatInline(trimmed)}</div>`);
     } else {
       out.push(`<p class="md-p">${formatInline(trimmed)}</p>`);
     }
