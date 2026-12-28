@@ -109,9 +109,14 @@ const state = {
     return [...DEFAULT_OWNED_PARTS];
   })(),
   prefs: (() => {
-    const base = { language: "hinglish", depth: "smart", theme: "dark", mode: "auto", byokProvider: "groq", byokModel: "" };
+    const base = { language: "hinglish", depth: "smart", theme: "dark", themeVersion: 1, mode: "auto", byokProvider: "groq", byokModel: "" };
     try {
       const saved = JSON.parse(safeGet(localStorage, KEYS.prefs) || "null");
+      if (saved && !saved.themeVersion && saved.theme === "light") {
+        saved.theme = "dark";
+        saved.themeVersion = 1;
+        safeSet(localStorage, KEYS.prefs, JSON.stringify(saved));
+      }
       if (saved) return { ...base, ...saved };
     } catch {}
     return base;
