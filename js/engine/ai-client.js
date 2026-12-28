@@ -99,6 +99,19 @@ function detectsSuggestionRequest(text) {
   return /\b(suggest|suggestions|ideas?|batao\s+\d|list\s+\d|give\s+(me\s+)?\d|kya\s+banay|recommend\s+\d|kaunse\s+project|hackathon|inspire\s+awards?|atl\s+marathon)\b/i.test(String(text || ""));
 }
 
+function isProjectRequest(text) {
+  const q = String(text || "");
+  return !detectsSuggestionRequest(q) && (
+    detectBlueprintId(q) !== "custom" ||
+    /\b(project|prototype|robot|system|device|model|banana|banao|banau|banaye|build|create|design)\b/i.test(q)
+  );
+}
+
+function hasPlanQuestion(messages = []) {
+  const lastAssistant = [...messages].reverse().find((m) => m?.role === "assistant");
+  return /feature add karna hai|important feature|project ka plan|what should.*project.*do|which feature/i.test(String(lastAssistant?.content || ""));
+}
+
 function detectsProjectChange(text, currentBp) {
   if (!currentBp) return true;
   const q = String(text || "").trim();
@@ -176,7 +189,9 @@ function buildSystemPrompt(settings, ownedPartIds, userMessage, currentBp) {
   const wantsSuggestions = detectsSuggestionRequest(userMessage);
   const needBlueprint = !wantsSuggestions && detectsProjectChange(userMessage, currentBp);
 
-  const codeRule = wantsCode
+  const codeRule = wantsCode && currentBp
+    ? "The active project's complete source code is already in its Code tab. Do NOT print or repeat the full code in chat. Briefly explain where to open it. For a debugging request, show only the small corrected section needed, not the whole sketch."
+    : wantsCode
     ? "Include clean, working, well-commented code with a clear explanation of how it works and how to upload/run it."
     : "Include small snippets/pin examples when genuinely helpful; only add a full long source code block if the student asks for code (since the Workbench Code tab also holds the full sketch).";
 
@@ -197,8 +212,8 @@ Include the exact count requested (or 5 great unique ideas if not specified).`
 
   // Pehle student se unka plan aur feature pooche, tabhi blueprint banaye — purana kaam delete na ho.
   const planRule = currentBp
-    ? `BEFORE proposing any new blueprint or big change to the active project, ALWAYS ask the student in simple Hinglish: "Kya feature add karna hai? Is project ke baare mein kya plan hai?" Wait for their answer; only then suggest changes. Never delete or overwrite their current work without asking.`
-    : "";
+    ? `For the active project, keep its existing blueprint and code unless the student clearly asks to change it. Before a major change, ask what feature they want and wait for their answer. Never overwrite current work without asking.`
+    : `When this is a new project request and the student has not answered your project-plan question yet, ask one short, friendly Hinglish question about the project's goal and their 1-2 must-have features. Do not design the blueprint or provide code until they answer.`;
 
   const bpRule = needBlueprint
     ? `At the VERY END of your reply, append ONE hidden compact \`\`\`json blueprint block for THIS exact project (the app hides it from chat and INSTANTLY powers Diagram, Animated Live Sim, Parts, Safety, Code & Viva tabs):
@@ -272,6 +287,16 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
     ? (settings.language === "hinglish" ? "Is photo/file ko dekho aur detail me samjhao." : "Analyze this photo/file clearly.")
     : "");
 
+  // A new project starts with a quick goal/features question. Enforce this
+  // before both online and offline paths so neither can jump straight to code.
+  const planAnswered = hasPlanQuestion(thread.messages);
+  if (!thread.blueprint && isProjectRequest(effectiveMessage) && !planAnswered) {
+    const reply = /\b(what|which|how|kya|kaise|why|problem)\b/i.test(effectiveMessage)
+      ? "Idea samajh raha hoon 🙂 Is project ka main goal kya hai, aur tumhare liye sabse zaroori 1–2 features kaunse hain?"
+      : "Badhiya idea 🙂 Is project se kaunsi problem solve karni hai, aur tumhare liye sabse zaroori 1–2 features kaunse hain? Tum batao, phir main usi plan ke hisaab se blueprint banaunga.";
+    return { reply, blueprint: null, suggestions: [], modeLabel: "Plan pehle" };
+  }
+
   if (!useProxy && !useByok) {
     const offline = runOfflineMentor(thread, effectiveMessage, ownedPartIds, settings.language === "hindi" ? "hinglish" : settings.language);
     if (attachments.length > 0) {
@@ -322,7 +347,7 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
     if (useProxy) {
       const headers = { "Content-Type": "application/json" };
       if (settings.accessCode?.trim()) headers["X-Access-Code"] = settings.accessCode.trim();
-      const wantStream = Boolean(onChunk && cloudHealth?.streamingSupported);
+      const wantStream = Boolean(onChunk && cloudHealth?.streamingSupported && !(thread.blueprint && detectsCodeRequest(effectiveMessage)));
       const res = await fetch("/api/chat", {
         method: "POST",
         headers,
@@ -482,9 +507,16 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
     cleanReply = extracted.cleanText;
     const suggestions = extracted.suggestions;
 
+    // Keep a project's full source in the Code tab. Chat can still explain it,
+    // but never dumps a complete sketch inline when the project is active.
+    if (thread.blueprint && detectsCodeRequest(effectiveMessage)) {
+      cleanReply = cleanReply.replace(/```[a-zA-Z0-9_+-]*\s*[\s\S]*?```/g, "").trim();
+      cleanReply = `${cleanReply}\n\n📂 Full code **Code & Steps** tab mein hai — chat ke upar wale Code option ko kholo.`.trim();
+    }
+
     const shouldUpdateBlueprint = !detectsSuggestionRequest(effectiveMessage) && detectsProjectChange(effectiveMessage, thread.blueprint);
     let nextBlueprint = thread.blueprint;
-    if (parsedBlueprint) {
+    if (parsedBlueprint && (Boolean(thread.blueprint) || planAnswered)) {
       nextBlueprint = parsedBlueprint;
     } else if (shouldUpdateBlueprint) {
       // Only switch projects on explicit new-project intent (detectsProjectChange already
