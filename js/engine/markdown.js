@@ -15,12 +15,15 @@ import { isArduinoSketch } from "./virtual-runner.js";
 // Curated, stable image URLs keep project guides visual without trusting an AI to
 // invent fragile image-search URLs. The model can request one with image:query.
 const VISUAL_IMAGE_MAP = {
-  project: "https://images.unsplash.com/photo-1518770660439-4636190af475?w=1400&q=85",
-  electronics: "https://images.unsplash.com/photo-1555664424-778a1e5e1b48?w=1200&q=85",
-  arduino: "https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=1200&q=85",
+  // Hardware visuals use identified Wikimedia Commons files where possible;
+  // this keeps the picture relevant to the named component instead of using a
+  // random stock photo. The remaining scene visuals are curated STEM photos.
+  project: "https://commons.wikimedia.org/wiki/Special:FilePath/Arduino%20Uno%20-%20R3.jpg?width=1400",
+  electronics: "https://commons.wikimedia.org/wiki/Special:FilePath/Electronics-White-Breadboard.jpg?width=1200",
+  arduino: "https://commons.wikimedia.org/wiki/Special:FilePath/Arduino%20Uno%20-%20R3.jpg?width=1200",
   robotics: "https://images.unsplash.com/photo-1535378917042-10a22c95931a?w=1200&q=85",
-  sensor: "https://images.unsplash.com/photo-1518770660439-4636190af475?w=1200&q=85",
-  circuit: "https://images.unsplash.com/photo-1555664424-778a1e5e1b48?w=1200&q=85",
+  sensor: "https://commons.wikimedia.org/wiki/Special:FilePath/SparkFun%20HC-SR04%20Ultrasonic-Sensor%2013959-01a.jpg?width=1200",
+  circuit: "https://commons.wikimedia.org/wiki/Special:FilePath/Electronics-White-Breadboard.jpg?width=1200",
   coding: "https://images.unsplash.com/photo-1515879218367-8466d910aaa4?w=1200&q=85",
   science: "https://images.unsplash.com/photo-1532094349884-543bc11b234d?w=1200&q=85",
   solar: "https://images.unsplash.com/photo-1509391366360-2e959784a276?w=1200&q=85",

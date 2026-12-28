@@ -171,6 +171,22 @@ state.activeThreadId = state.threads[0].id;
 // DOM helper
 const $ = (id) => document.getElementById(id);
 
+// Small, local component illustrations: they never break because of a remote
+// image host, and the label/data still comes from the blueprint BOM itself.
+function componentVisual(name, category = "") {
+  const s = `${name} ${category}`.toLowerCase();
+  const icon = /arduino|esp32|raspberry|pico|mcu|board/.test(s) ? "▣"
+    : /ultrasonic|hc.?sr04|sonar|distance/.test(s) ? "◉◉"
+    : /camera|ir|pir|ldr|soil|rain|gas|mq-|dht|sensor|rfid|gps|sound|mic|flame|mpu|flex/.test(s) ? "◌"
+    : /motor|servo|pump|relay|actuator/.test(s) ? "⚙"
+    : /oled|lcd|display|screen/.test(s) ? "▤"
+    : /led|buzzer|speaker|output/.test(s) ? "✦"
+    : /battery|solar|power/.test(s) ? "⚡"
+    : /wire|breadboard|button|switch|resistor/.test(s) ? "⌁"
+    : "•";
+  return `<span class="part-thumb" aria-hidden="true">${icon}</span>`;
+}
+
 function getActiveThread() {
   return state.threads.find((t) => t.id === state.activeThreadId) || state.threads[0];
 }
@@ -570,7 +586,7 @@ function renderChat() {
               .join("")}</div>`
           : "";
         const actions =
-          isLast && thread.blueprint && !suggHtml
+          isLast && thread.blueprint
             ? `<div class="reply-actions">
                 <button type="button" class="action-pill primary" data-open-tab="parts">Parts &amp; ₹ BOM</button>
                 <button type="button" class="action-pill" data-open-tab="diagram">Diagram</button>
@@ -1196,6 +1212,7 @@ function renderWorkbench() {
           .map((r) => {
             const links = getIndiaBuyLinks(r.name);
             return `<div class="part-row">
+              ${componentVisual(r.name, r.category)}
               <div style="min-width:0">
                 <div class="part-name">${escapeHtml(r.name)} ×${escapeHtml(r.qty)}</div>
                 <div class="part-purpose">${escapeHtml(r.purpose)}</div>
