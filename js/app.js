@@ -504,7 +504,15 @@ function renderChat() {
   $("btn-toggle-workbench").classList.toggle("hidden", !thread.blueprint);
 
   const container = $("chat-inner");
-  if (thread.messages.length === 0) {
+  // On the home screen the composer sits inside the hero; put it back before redrawing.
+  const dock = document.querySelector(".composer-dock");
+  const pane = container.closest(".chat-pane");
+  const isHome = thread.messages.length === 0;
+  pane.appendChild(dock);
+  pane.classList.toggle("is-home", isHome);
+  $("composer-input").placeholder = isHome ? "Apna project idea likho…" : "Idea likho, photo/PDF bhejo, ya / type karo…";
+  $("btn-send").setAttribute("aria-label", isHome ? "Blueprint banao" : "Send message");
+  if (isHome) {
     const isH = state.prefs.language === "hinglish";
     const isHi = state.prefs.language === "hindi";
     container.innerHTML = `<div class="welcome-hero">
@@ -513,11 +521,7 @@ function renderChat() {
       </div>
       <h1>${isHi ? "आज कौन सा प्रोजेक्ट बनाना है?" : isH ? "Aaj kaunsa project banana hai?" : "What are we engineering today?"}</h1>
       <p>${isHi ? "अपना आइडिया लिखो, फोटो या PDF भेजो — मैं आसान भाषा में पूरा गाइड दूंगा।" : isH ? "Idea likho, photo ya PDF bhejo — main detail aur simple me samjhaunga." : "Type an idea, attach a photo or PDF — I'll guide you step by step."}</p>
-      <a href="https://www.youtube.com/@jugaad_lab?sub_confirmation=1" target="_blank" rel="noopener noreferrer" class="welcome-yt-link">
-        <svg width="20" height="14" viewBox="0 0 24 17" aria-hidden="true"><rect width="24" height="17" rx="4.2" fill="#FF0000"/><polygon points="9.8,4.6 16.5,8.5 9.8,12.4" fill="#FFFFFF"/></svg>
-        <span>Watch live demos on YouTube · <strong>@jugaad_lab</strong></span>
-        <span class="welcome-yt-pill">Subscribe</span>
-      </a>
+      <div id="home-composer"></div>
       <div class="starter-grid">
         ${STARTER_IDEAS.map(
           (s) => `<button type="button" class="starter-card" data-starter="${escapeHtml(s.prompt)}">
@@ -527,7 +531,13 @@ function renderChat() {
           </button>`
         ).join("")}
       </div>
+      <a href="https://www.youtube.com/@jugaad_lab?sub_confirmation=1" target="_blank" rel="noopener noreferrer" class="welcome-yt-link">
+        <svg width="20" height="14" viewBox="0 0 24 17" aria-hidden="true"><rect width="24" height="17" rx="4.2" fill="#FF0000"/><polygon points="9.8,4.6 16.5,8.5 9.8,12.4" fill="#FFFFFF"/></svg>
+        <span>Watch live demos on YouTube · <strong>@jugaad_lab</strong></span>
+        <span class="welcome-yt-pill">Subscribe</span>
+      </a>
     </div>`;
+    $("home-composer").appendChild(dock);
   } else {
     container.innerHTML = thread.messages
       .map((m, idx) => {
@@ -606,7 +616,7 @@ function renderChat() {
   }
 
   const scroller = $("chat-scroll");
-  scroller.scrollTop = scroller.scrollHeight;
+  scroller.scrollTop = isHome ? 0 : scroller.scrollHeight;
 }
 
 function renderSimOutputsHtml(sim, ev) {
@@ -2701,13 +2711,14 @@ async function boot() {
       community.saveOnboardingProfile({ name, city, skills });
       gateModal.classList.add("hidden");
       showToast(`Welcome, ${name}! Ab aap live online ho 🎉`);
+      community.open("help");
     });
   }
 
-  // Skip button lets offline students, shared links & Play Store reviewers explore without friction
+  // Skip button closes the profile form without going online
   $("pg-skip-btn")?.addEventListener("click", () => {
     gateModal?.classList.add("hidden");
-    showToast("Exploring offline — tap 👥 Community anytime to go online!");
+    showToast("Theek hai — jab chaho Community kholo.");
   });
 
   renderAll();
@@ -2722,7 +2733,6 @@ async function boot() {
     else if (e.target.closest("#btn-open-tools")) trackFeature("tools");
     else if (e.target.closest("#btn-open-community")) trackFeature("community");
   });
-  const openedShared = state.threads[0]?.messages?.[0]?.modeLabel === "Shared Link";
   const [health, auth] = await Promise.all([probeCloudHealth(), fetchAuthState()]);
   state.cloudHealth = health;
   if (auth?.authenticated && auth?.user) {
@@ -2730,12 +2740,7 @@ async function boot() {
     if (auth.syncConfigured) state.cloudHealth.syncConfigured = true;
     await syncAfterLogin();
   }
-  if (community.isProfileComplete()) {
-    community.startPresenceLoop();
-  } else if (!openedShared && navigator.onLine !== false) {
-    gateModal?.classList.remove("hidden");
-    setTimeout(() => $("pg-name")?.focus(), 120);
-  }
+  if (community.isProfileComplete()) community.startPresenceLoop();
   renderStatusPill();
   renderAccountSlot();
 }

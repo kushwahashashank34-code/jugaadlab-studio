@@ -1036,3 +1036,12 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
   .wokwi-lock-pill { font-size: 10.5px; flex-wrap: wrap; justify-content: center; border-radius: 12px; }
   .wokwi-brand small { display: none; }
 }
+
+/* Home screen: the idea box is the main action */
+.is-home .chat-scroll { padding-bottom: 24px; }
+.is-home .composer-dock { background: none; border: 0; padding: 0; margin: 0 0 18px; backdrop-filter: none; text-align: left; }
+.is-home .composer-box { flex-wrap: wrap; padding: 10px; border: 2px solid var(--accent); }
+.is-home .composer-textarea { order: -1; flex: 1 0 100%; min-height: 84px; font-size: 16px; }
+.is-home #btn-send { display: inline-flex; flex-direction: row; align-items: center; justify-content: center; white-space: nowrap; width: auto; margin-left: auto; padding: 0 16px; gap: 6px; }
+.is-home #btn-send::after { content: "Blueprint banao"; font-size: 13.5px; font-weight: 700; }
+.is-home .welcome-yt-link { margin-top: 18px; }
