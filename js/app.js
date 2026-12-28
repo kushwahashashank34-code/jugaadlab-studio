@@ -1654,20 +1654,6 @@ async function handleSend(overrideText = null) {
   let streamRaf = 0;
   let pendingPartial = null;
   let pendingSyncing = false;
-  // Calm typewriter reveal: API chunks can arrive much faster than a student can read.
-  let streamRevealTimer = 0;
-  let streamTarget = "";
-  let streamDisplayed = "";
-  const revealStreamText = () => {
-    streamRevealTimer = 0;
-    if (streamDisplayed.length >= streamTarget.length) return;
-    const remaining = streamTarget.length - streamDisplayed.length;
-    const step = remaining > 120 ? 3 : remaining > 40 ? 2 : 1;
-    streamDisplayed += streamTarget.slice(streamDisplayed.length, streamDisplayed.length + step);
-    pendingPartial = streamDisplayed;
-    if (streamDisplayed.length < streamTarget.length) streamRevealTimer = setTimeout(revealStreamText, 42);
-    if (!streamRaf) streamRaf = requestAnimationFrame(flushStreamUi);
-  };
   const flushStreamUi = () => {
     streamRaf = 0;
     if (state.activeThreadId !== targetThreadId) return;
@@ -1702,12 +1688,14 @@ async function handleSend(overrideText = null) {
     ownedPartIds: state.ownedPartIds,
     signal: state.streamAbort.signal,
     onChunk: (partial, isSyncingBlueprint = false) => {
-      streamTarget = partial;
+      // The server already sends cumulative visible text. Render that text directly;
+      // a second client-side typewriter used to lag behind and cause an abrupt jump
+      // from half a reply to the complete reply when streaming ended.
+      pendingPartial = partial;
       pendingSyncing = isSyncingBlueprint;
-      if (!streamRevealTimer) revealStreamText();
+      if (!streamRaf) streamRaf = requestAnimationFrame(flushStreamUi);
     },
   });
-  if (streamRevealTimer) { clearTimeout(streamRevealTimer); streamRevealTimer = 0; }
   if (streamRaf) { cancelAnimationFrame(streamRaf); streamRaf = 0; }
 
   // Always write back to the original thread ONLY if it still exists
