@@ -1198,3 +1198,63 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Midnight glass skin: translucent like modern phone controls, while keeping
+   the existing suggestion/action buttons visible and easy to tap. */
+[data-theme="dark"] body { background: #050608; color: #f5f7fb; }
+[data-theme="dark"] .app-shell {
+  background: radial-gradient(circle at 78% 22%, rgba(47, 71, 190, 0.16), transparent 26%),
+    radial-gradient(circle at 12% 82%, rgba(20, 142, 132, 0.08), transparent 28%), #050608;
+}
+[data-theme="dark"] .sidebar,
+[data-theme="dark"] .topbar,
+[data-theme="dark"] .composer-dock,
+[data-theme="dark"] .composer-box,
+[data-theme="dark"] .icon-btn,
+[data-theme="dark"] .pill-btn,
+[data-theme="dark"] .starter-card,
+[data-theme="dark"] .suggestion-card,
+[data-theme="dark"] .action-pill,
+[data-theme="dark"] .chip-btn {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  backdrop-filter: blur(18px) saturate(135%);
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+}
+[data-theme="dark"] .chat-pane {
+  background-color: transparent;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+}
+[data-theme="dark"] .msg-row.assistant .msg-bubble {
+  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+[data-theme="dark"] .msg-row.user .msg-bubble {
+  background: linear-gradient(135deg, rgba(44, 72, 220, 0.92), rgba(76, 45, 196, 0.88));
+  border: 1px solid rgba(153, 167, 255, 0.25);
+}
+[data-theme="dark"] .composer-box:focus-within {
+  border-color: rgba(118, 143, 255, 0.8);
+  box-shadow: 0 0 0 3px rgba(77, 103, 255, 0.16), 0 12px 34px rgba(0, 0, 0, 0.22);
+}
+[data-theme="dark"] .suggestion-card:hover,
+[data-theme="dark"] .starter-card:hover,
+[data-theme="dark"] .action-pill:hover,
+[data-theme="dark"] .chip-btn:hover {
+  background: rgba(96, 117, 255, 0.18);
+  border-color: rgba(130, 148, 255, 0.7);
+}
+@media (max-width: 960px) {
+  [data-theme="dark"] .topbar,
+  [data-theme="dark"] .composer-dock {
+    background: rgba(11, 13, 18, 0.82);
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+  [data-theme="dark"] .sidebar {
+    background: rgba(14, 16, 22, 0.92);
+    backdrop-filter: blur(24px) saturate(140%);
+    -webkit-backdrop-filter: blur(24px) saturate(140%);
+  }
+}

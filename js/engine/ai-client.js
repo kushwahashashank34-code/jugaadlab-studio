@@ -210,10 +210,9 @@ Include the exact count requested (or 5 great unique ideas if not specified).`
     ? `Active workbench project (for context only): "${currentBp.title}". If the student asks a follow-up about it, help them with it. IMPORTANT: If the student asks about ANY DIFFERENT topic, new project, science/math/coding doubt, or general question, ALWAYS answer it freely, helpfully, and completely! NEVER refuse or tell them to stay on the previous topic.`
     : "";
 
-  // Pehle student se unka plan aur feature pooche, tabhi blueprint banaye — purana kaam delete na ho.
   const planRule = currentBp
     ? `For the active project, keep its existing blueprint and code unless the student clearly asks to change it. Before a major change, ask what feature they want and wait for their answer. Never overwrite current work without asking.`
-    : `When this is a new project request and the student has not answered your project-plan question yet, ask one short, friendly Hinglish question about the project's goal and their 1-2 must-have features. Do not design the blueprint or provide code until they answer.`;
+    : `For a new project idea, start building directly from the student's request. Infer sensible beginner-friendly goals and features when details are missing, and provide the blueprint, wiring, code and steps in the same answer. Do not stop only to ask a goal/features follow-up question.`;
 
   const bpRule = needBlueprint
     ? `At the VERY END of your reply, append ONE hidden compact \`\`\`json blueprint block for THIS exact project (the app hides it from chat and INSTANTLY powers Diagram, Animated Live Sim, Parts, Safety, Code & Viva tabs):
@@ -286,16 +285,6 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
   const effectiveMessage = (userMessage || "").trim() || (attachments.length > 0
     ? (settings.language === "hinglish" ? "Is photo/file ko dekho aur detail me samjhao." : "Analyze this photo/file clearly.")
     : "");
-
-  // A new project starts with a quick goal/features question. Enforce this
-  // before both online and offline paths so neither can jump straight to code.
-  const planAnswered = hasPlanQuestion(thread.messages);
-  if (!thread.blueprint && isProjectRequest(effectiveMessage) && !planAnswered) {
-    const reply = /\b(what|which|how|kya|kaise|why|problem)\b/i.test(effectiveMessage)
-      ? "Idea samajh raha hoon 🙂 Is project ka main goal kya hai, aur tumhare liye sabse zaroori 1–2 features kaunse hain?"
-      : "Badhiya idea 🙂 Is project se kaunsi problem solve karni hai, aur tumhare liye sabse zaroori 1–2 features kaunse hain? Tum batao, phir main usi plan ke hisaab se blueprint banaunga.";
-    return { reply, blueprint: null, suggestions: [], modeLabel: "Plan pehle" };
-  }
 
   if (!useProxy && !useByok) {
     const offline = runOfflineMentor(thread, effectiveMessage, ownedPartIds, settings.language === "hindi" ? "hinglish" : settings.language);
@@ -516,7 +505,7 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
 
     const shouldUpdateBlueprint = !detectsSuggestionRequest(effectiveMessage) && detectsProjectChange(effectiveMessage, thread.blueprint);
     let nextBlueprint = thread.blueprint;
-    if (parsedBlueprint && (Boolean(thread.blueprint) || planAnswered)) {
+    if (parsedBlueprint) {
       nextBlueprint = parsedBlueprint;
     } else if (shouldUpdateBlueprint) {
       // Only switch projects on explicit new-project intent (detectsProjectChange already
