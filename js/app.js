@@ -8,6 +8,7 @@
 
 import { PARTS_CATALOG, DEFAULT_OWNED_PARTS } from "./data/parts.js";
 import { STARTER_IDEAS, BLUEPRINTS } from "./data/blueprints.js";
+import { PROJECT_TEMPLATES, TEMPLATE_CATEGORIES } from "./data/templates.js";
 import { calculateBom, cloneBlueprint } from "./engine/matcher.js";
 import { analyzeCircuitSafety } from "./engine/validator.js";
 import { renderMarkdown, escapeHtml } from "./engine/markdown.js";
@@ -155,6 +156,9 @@ const state = {
   settingsTab: "general",
   highlightModId: null,
   searchQuery: "",
+  templateCategory: "all",
+  templateSearch: "",
+  showAllTemplates: false,
   busy: false,
   pendingAttachments: [],
   sim: { value: 650, secondaryOk: true, samples: [], logs: [] },
@@ -516,6 +520,53 @@ function renderThreads() {
   $("kit-count-badge").textContent = `${state.ownedPartIds.length} owned`;
 }
 
+function getFilteredTemplates() {
+  const cat = state.templateCategory || "all";
+  const q = String(state.templateSearch || "").trim().toLowerCase();
+  const list = PROJECT_TEMPLATES.filter((t) => {
+    if (cat !== "all" && t.category !== cat) return false;
+    if (!q) return true;
+    return `${t.title} ${t.subtitle} ${t.tag} ${t.level} ${(t.parts || []).join(" ")}`.toLowerCase().includes(q);
+  });
+  return list;
+}
+
+function renderTemplateCardsHtml() {
+  const list = getFilteredTemplates();
+  const isFiltered = state.templateCategory !== "all" || Boolean(state.templateSearch.trim());
+  const visible = state.showAllTemplates || isFiltered ? list : list.slice(0, 6);
+  const cards = visible.length
+    ? visible
+        .map(
+          (s) => `<button type="button" class="starter-card" data-starter="${escapeHtml(s.prompt)}">
+            <div class="starter-card-top">
+              <span class="starter-tag">${escapeHtml(s.tag)}</span>
+              <span class="starter-meta">${escapeHtml(s.level)} · ${s.budgetInr === 0 ? "Free" : `~₹${s.budgetInr}`}</span>
+            </div>
+            <span class="starter-title">${escapeHtml(s.title)}</span>
+            <span class="starter-sub">${escapeHtml(s.subtitle)}</span>
+          </button>`
+        )
+        .join("")
+    : `<div class="muted-note" style="grid-column:1/-1;text-align:center;padding:12px">Is search ke liye koi template nahi mila — seedha upar idea likh do!</div>`;
+  const toggleHtml = !isFiltered && list.length > 6
+    ? `<div class="template-more-wrap"><button type="button" class="pill-btn" id="btn-toggle-all-templates">${state.showAllTemplates ? "Show less (6 featured)" : `Browse all ${PROJECT_TEMPLATES.length} templates ↓`}</button></div>`
+    : `<div class="template-count-note">${list.length} of ${PROJECT_TEMPLATES.length} templates</div>`;
+  return { cards, toggleHtml };
+}
+
+function refreshTemplateGrid() {
+  const grid = $("starter-grid");
+  const foot = $("template-grid-foot");
+  if (!grid || !foot) return;
+  const { cards, toggleHtml } = renderTemplateCardsHtml();
+  grid.innerHTML = cards;
+  foot.innerHTML = toggleHtml;
+  document.querySelectorAll("[data-tpl-cat]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.tplCat === state.templateCategory);
+  });
+}
+
 function renderChat() {
   const thread = getActiveThread();
   $("active-thread-title").textContent = thread.title;
@@ -536,6 +587,10 @@ function renderChat() {
   if (isHome) {
     const isH = state.prefs.language === "hinglish";
     const isHi = state.prefs.language === "hindi";
+    const { cards, toggleHtml } = renderTemplateCardsHtml();
+    const catPills = TEMPLATE_CATEGORIES.map(
+      (c) => `<button type="button" class="tpl-cat-pill ${state.templateCategory === c.id ? "active" : ""}" data-tpl-cat="${escapeHtml(c.id)}">${escapeHtml(c.label)}</button>`
+    ).join("");
     container.innerHTML = `<div class="welcome-hero">
       <div class="brand-badge">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>
@@ -543,15 +598,12 @@ function renderChat() {
       <h1>${isHi ? "आज कौन सा प्रोजेक्ट बनाना है?" : isH ? "Aaj kaunsa project banana hai?" : "What are we engineering today?"}</h1>
       <p>${isHi ? "अपना आइडिया लिखो, फोटो या PDF भेजो — मैं आसान भाषा में पूरा गाइड दूंगा।" : isH ? "Idea likho, photo ya PDF bhejo — main detail aur simple me samjhaunga." : "Type an idea, attach a photo or PDF — I'll guide you step by step."}</p>
       <div id="home-composer"></div>
-      <div class="starter-grid">
-        ${STARTER_IDEAS.map(
-          (s) => `<button type="button" class="starter-card" data-starter="${escapeHtml(s.prompt)}">
-            <span class="starter-tag">${escapeHtml(s.tag)}</span>
-            <span class="starter-title">${escapeHtml(s.title)}</span>
-            <span class="starter-sub">${escapeHtml(s.subtitle)}</span>
-          </button>`
-        ).join("")}
+      <div class="tpl-toolbar">
+        <div class="tpl-cats" role="tablist" aria-label="Project categories">${catPills}</div>
+        <input type="search" id="tpl-search-input" class="search-input tpl-search" value="${escapeHtml(state.templateSearch)}" placeholder="Search ${PROJECT_TEMPLATES.length} templates (ESP32, robot, ₹…)" aria-label="Search project templates" />
       </div>
+      <div class="starter-grid" id="starter-grid">${cards}</div>
+      <div id="template-grid-foot">${toggleHtml}</div>
       <a href="https://www.youtube.com/@jugaad_lab?sub_confirmation=1" target="_blank" rel="noopener noreferrer" class="welcome-yt-link">
         <svg width="20" height="14" viewBox="0 0 24 17" aria-hidden="true"><rect width="24" height="17" rx="4.2" fill="#FF0000"/><polygon points="9.8,4.6 16.5,8.5 9.8,12.4" fill="#FFFFFF"/></svg>
         <span>Watch live demos on YouTube · <strong>@jugaad_lab</strong></span>
@@ -2006,7 +2058,24 @@ function bindEvents() {
   });
 
   // Chat delegated actions
+  $("chat-inner").addEventListener("input", (e) => {
+    if (e.target.id === "tpl-search-input") {
+      state.templateSearch = e.target.value;
+      refreshTemplateGrid();
+    }
+  });
   $("chat-inner").addEventListener("click", (e) => {
+    const tplCat = e.target.closest("[data-tpl-cat]");
+    if (tplCat) {
+      state.templateCategory = tplCat.dataset.tplCat;
+      refreshTemplateGrid();
+      return;
+    }
+    if (e.target.closest("#btn-toggle-all-templates")) {
+      state.showAllTemplates = !state.showAllTemplates;
+      refreshTemplateGrid();
+      return;
+    }
     const starter = e.target.closest("[data-starter]");
     if (starter) return handleSend(starter.dataset.starter);
     const speakBtn = e.target.closest("[data-speak-msg]");

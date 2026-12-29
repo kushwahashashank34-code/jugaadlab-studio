@@ -1065,4 +1065,17 @@ await test("Real Circuit genericCircuit uses valid ESP32 pins instead of A0", ()
   assert.ok(json.includes("esp:34") && json.includes("esp:3V3"), "Uses real ESP32 ADC pin 34 & 3V3");
 });
 
+await test("Templates catalog provides 50+ unique categorized project templates", async () => {
+  const { PROJECT_TEMPLATES, TEMPLATE_CATEGORIES } = await import("../js/data/templates.js");
+  assert.ok(PROJECT_TEMPLATES.length >= 50, `Expected >=50 templates, got ${PROJECT_TEMPLATES.length}`);
+  const ids = new Set(PROJECT_TEMPLATES.map((t) => t.id));
+  assert.equal(ids.size, PROJECT_TEMPLATES.length, "All template IDs must be unique");
+  const validCats = new Set(TEMPLATE_CATEGORIES.map((c) => c.id));
+  for (const t of PROJECT_TEMPLATES) {
+    assert.ok(validCats.has(t.category), `Invalid category '${t.category}' on ${t.id}`);
+    assert.ok(t.title && t.subtitle && t.prompt, `Missing required fields on ${t.id}`);
+    assert.ok(typeof t.budgetInr === "number" && t.budgetInr >= 0, `Invalid budget on ${t.id}`);
+  }
+});
+
 console.log(`\nALL ${passed} TESTS PASSED!`);
