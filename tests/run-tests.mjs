@@ -1087,4 +1087,22 @@ await test("India buy links cleaner generates crisp store search URLs", () => {
   assert.ok(res.robu.includes("ohm"), "Should replace Ω with searchable 'ohm'");
 });
 
+await test("Portfolio share URL roundtrips cleanly & offline viva grading scores answers", async () => {
+  const { buildPortfolioShareUrl, decodePortfolioShareHash, gradeVivaOffline } = await import("../js/ui/tools-modal.js");
+  const url = buildPortfolioShareUrl("Aarav Class 9", [
+    { blueprint: { title: "Smart Dustbin", mcu: "arduino-uno", difficulty: "Beginner" } },
+    { blueprint: { title: "Air Monitor", mcu: "esp32", difficulty: "Intermediate" } },
+  ]);
+  assert.ok(url.includes("#portfolio="), "URL must carry portfolio hash");
+  const decoded = decodePortfolioShareHash(url);
+  assert.equal(decoded.name, "Aarav Class 9");
+  assert.equal(decoded.projects.length, 2);
+  assert.equal(decoded.projects[0].title, "Smart Dustbin");
+  assert.equal(decodePortfolioShareHash("#portfolio=not-valid"), null);
+  const weak = gradeVivaOffline("ok");
+  const strong = gradeVivaOffline("Is project me HC-SR04 ultrasonic sensor aur Arduino signal bhej kar servo motor ko automatically safe tarike se ghumata hai.");
+  assert.ok(strong.score > weak.score && strong.score >= 8, "Strong technical answer should score higher");
+  assert.ok(strong.feedback.includes("/10"), "Feedback must include /10 score");
+});
+
 console.log(`\nALL ${passed} TESTS PASSED!`);

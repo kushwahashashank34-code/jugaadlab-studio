@@ -22,11 +22,67 @@ import { askAiOnce } from "../engine/ai-client.js";
 import { encodeProjectShareUrl } from "../engine/exporter.js";
 import { icon } from "./icons.js";
 
+export function gradeVivaOffline(answer = "") {
+  const txt = String(answer || "").trim().toLowerCase();
+  const words = txt.split(/\s+/).filter(Boolean).length;
+  let score = 4;
+  if (words >= 8) score += 2;
+  if (words >= 18) score += 1;
+  if (/sensor|arduino|esp32|servo|relay|buzzer|voltage|pin|code|signal|detect|safety|gnd/.test(txt)) score += 2;
+  if (/real|home|school|help|save|automatic|safe|problem/.test(txt)) score += 1;
+  score = Math.min(10, score);
+  const feedback = `**Score: ${score}/10** _(Offline quick check)_\n\n${
+    score >= 8
+      ? "Bahut badhiya! Tumne technical words aur clear logic dono bataye."
+      : "Achha start hai! Apne jawab me **sensor ka naam**, **kaise kaam karta hai**, aur **1 real-life use / safety note** add karo."
+  }`;
+  return { score, feedback };
+}
+
+export function buildPortfolioShareUrl(ownerName, threads = []) {
+  const items = threads
+    .filter((t) => t?.blueprint)
+    .slice(0, 12)
+    .map((t) => ({
+      t: String(t.blueprint.title || "Project").slice(0, 52),
+      m: String(t.blueprint.mcu || "arduino-uno").slice(0, 16),
+      d: String(t.blueprint.difficulty || "STEM").slice(0, 18),
+    }));
+  const payload = { n: String(ownerName || "Student Maker").slice(0, 40), p: items };
+  const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(payload))))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  const base = typeof window !== "undefined" ? `${window.location.origin}${window.location.pathname}` : "https://jugaadlab.pages.dev/";
+  return `${base}#portfolio=${b64}`;
+}
+
+export function decodePortfolioShareHash(hash = "") {
+  const m = String(hash || "").match(/portfolio=([A-Za-z0-9\-_]+)/);
+  if (!m) return null;
+  try {
+    const pad = "=".repeat((4 - (m[1].length % 4)) % 4);
+    const json = decodeURIComponent(escape(atob(m[1].replace(/-/g, "+").replace(/_/g, "/") + pad)));
+    const data = JSON.parse(json);
+    if (!data || !Array.isArray(data.p)) return null;
+    return {
+      name: String(data.n || "Student Maker").slice(0, 40),
+      projects: data.p.slice(0, 12).map((x) => ({
+        title: String(x?.t || "Project").slice(0, 52),
+        mcu: String(x?.m || "arduino-uno").slice(0, 16),
+        difficulty: String(x?.d || "STEM").slice(0, 18),
+      })),
+    };
+  } catch {
+    return null;
+  }
+}
+
 const TOOL_ITEMS = [
   { id: "finder", ic: "search", name: "Kit Finder & Search", sub: "Parts se project dhundo" },
   { id: "error", ic: "bug", name: "Error Fixer", sub: "Arduino / Python error fix" },
   { id: "doctor", ic: "camera", name: "Circuit Doctor & Scan", sub: "Photo se wiring/part check" },
-  { id: "viva", ic: "mic", name: "Live Viva Judge", sub: "AI teacher marks out of 10" },
+  { id: "viva", ic: "mic", name: "AI Viva Practice", sub: "Questions, marks /10 & score" },
+  { id: "weather", ic: "activity", name: "Live Weather Lab", sub: "City weather → IoT ideas" },
+  { id: "portfolio", ic: "layers", name: "My Portfolio Link", sub: "Shareable project showcase" },
   { id: "resistor", ic: "sliders", name: "Resistor Reader", sub: "Color code → Ohm value" },
   { id: "battery", ic: "battery", name: "Battery Calc", sub: "Runtime & adapter size" },
   { id: "box", ic: "box", name: "Box Cutout Template", sub: "Cardboard / Acrylic SVG" },
@@ -169,18 +225,78 @@ export function renderToolsModal(state, activeTool, { onSelectProject, onPromptS
 
   if (activeTool === "viva") {
     const projectName = bp?.title || "general school Arduino/science project";
+    const stats = state.toolVivaStats || { count: 0, total: 0 };
+    const avg = stats.count ? (stats.total / stats.count).toFixed(1) : "—";
     body.innerHTML = `
+      <div class="bom-stats" style="margin-bottom:10px">
+        <div class="stat-box"><div class="stat-val">${stats.count}</div><div class="stat-lbl">Answered</div></div>
+        <div class="stat-box"><div class="stat-val emerald">${stats.total}</div><div class="stat-lbl">Total Marks</div></div>
+        <div class="stat-box"><div class="stat-val">${avg}</div><div class="stat-lbl">Avg /10</div></div>
+      </div>
       <div class="card" style="margin-bottom:10px">
-        <div class="card-title">🎤 AI Live Viva Judge — ${escapeHtml(projectName)}</div>
-        <p class="muted-note" style="margin:0">AI teacher ban kar sawaal puchega. Jawab likho (ya voice se bolo) → AI <strong>marks (/10)</strong> aur improvement tip dega!</p>
+        <div class="card-title">🎤 AI Viva Practice — ${escapeHtml(projectName)}</div>
+        <p class="muted-note" style="margin:0">AI teacher ban kar sawaal puchega. Jawab likho → <strong>marks (/10)</strong> aur Hinglish improvement tip milega!</p>
       </div>
       <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
-        <button type="button" class="btn-primary" id="tm-viva-start">▶ Start / Next Question</button>
+        <button type="button" class="btn-primary" id="tm-viva-start">▶ ${state.toolVivaQ ? "Next Question" : "Start Practice"}</button>
+        ${stats.count > 0 ? `<button type="button" class="pill-btn" id="tm-viva-reset">↺ Reset Score</button>` : ""}
       </div>
       ${state.toolVivaQ ? `<div class="card" style="margin-bottom:10px"><strong>Judge asks:</strong> ${escapeHtml(state.toolVivaQ)}</div>
       <div class="field-group"><textarea id="tm-viva-ans" class="field-input" rows="3" placeholder="Apna jawab Hinglish ya English me likho…"></textarea></div>
       <button type="button" class="btn-primary" id="tm-viva-grade">✅ Check My Answer &amp; Give Marks</button>` : ""}
       <div id="tm-viva-result" style="margin-top:10px">${state.toolVivaFeedback ? `<div class="card success">${renderMarkdown(state.toolVivaFeedback)}</div>` : ""}</div>`;
+    return;
+  }
+
+  if (activeTool === "weather") {
+    const w = state.toolWeather || { city: "Delhi", data: null, error: "" };
+    const d = w.data;
+    body.innerHTML = `
+      <div class="card" style="margin-bottom:10px">
+        <div class="card-title">🌦 Live Weather Lab (Open-Meteo · Free)</div>
+        <p class="muted-note" style="margin:0">Kisi bhi city ka live weather dekho — bina kisi API key ke! Weather ke hisaab se best IoT / Science projects milenge.</p>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:12px">
+        <input id="tm-weather-city" type="text" class="field-input" value="${escapeHtml(w.city || "")}" placeholder="Enter city (e.g. Delhi, Mumbai, Jaipur)…" />
+        <button type="button" class="btn-primary" id="tm-weather-fetch" style="flex-shrink:0">Check</button>
+      </div>
+      ${w.error ? `<div class="card warning" style="margin-bottom:10px">${escapeHtml(w.error)}</div>` : ""}
+      ${d ? `<div class="bom-stats" style="margin-bottom:10px">
+        <div class="stat-box"><div class="stat-val">${escapeHtml(d.temp)}°C</div><div class="stat-lbl">Temp</div></div>
+        <div class="stat-box"><div class="stat-val">${escapeHtml(d.humidity)}%</div><div class="stat-lbl">Humidity</div></div>
+        <div class="stat-box"><div class="stat-val">${escapeHtml(d.wind)}</div><div class="stat-lbl">Wind km/h</div></div>
+      </div>
+      <div class="card" style="margin-bottom:10px">
+        <div class="card-title">📍 ${escapeHtml(d.label)} <span class="badge blue">Rain: ${escapeHtml(d.rain)} mm</span></div>
+        <div class="muted-note" style="margin:0 0 8px">Aaj ke weather ke hisaab se best project idea:</div>
+        <button type="button" class="btn-primary full" data-idea-prompt="${escapeHtml(d.ideaPrompt)}">🚀 Build: ${escapeHtml(d.ideaTitle)}</button>
+      </div>` : `<div class="muted-note">Tip: City naam daal kar <strong>Check</strong> dabao — live temperature, humidity aur matching IoT project idea aayega.</div>`}`;
+    return;
+  }
+
+  if (activeTool === "portfolio") {
+    const savedName = state.toolPortfolioName || "";
+    const withBp = state.threads.filter((t) => t.blueprint);
+    const link = buildPortfolioShareUrl(savedName || "Student Maker", withBp);
+    body.innerHTML = `
+      <div class="card" style="margin-bottom:10px">
+        <div class="card-title">🗂 Shareable Project Portfolio</div>
+        <p class="muted-note" style="margin:0">Ek hi link mein apne saare completed projects teacher, friends ya judges ko bhejo!</p>
+      </div>
+      <div class="field-group">
+        <label class="field-label" for="tm-port-name">Your Name / School</label>
+        <input id="tm-port-name" type="text" class="field-input" value="${escapeHtml(savedName)}" placeholder="e.g. Aarav Sharma · Class 9" />
+      </div>
+      ${withBp.length
+        ? `<div class="card" style="margin-bottom:10px"><div class="card-title">Included Projects <span class="badge ok">${withBp.length}</span></div>
+            ${withBp.map((t) => `<div style="font-size:12.5px;padding:4px 0;border-bottom:1px dashed var(--border)"><strong>${escapeHtml(t.blueprint.title)}</strong> <span class="muted-note">(${escapeHtml(t.blueprint.mcu || "arduino")})</span></div>`).join("")}
+          </div>
+          <div class="field-group"><input id="tm-port-link" type="text" class="field-input" readonly value="${escapeHtml(link)}" /></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn-primary" id="tm-port-copy">📋 Copy Portfolio Link</button>
+            <a class="pill-btn" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(`Check out my JugaadLab STEM Portfolio: ${link}`)}">💬 Share on WhatsApp</a>
+          </div>`
+        : `<div class="card warning">Pehle kam se kam 1 project blueprint chat me banao — phir woh apne-aap portfolio me aa jayega!</div>`}`;
     return;
   }
 
@@ -264,6 +380,12 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
         const inp = document.getElementById("tm-finder-q");
         if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
       }, 0);
+    }
+    if (e.target.id === "tm-port-name") {
+      state.toolPortfolioName = e.target.value;
+      const withBp = state.threads.filter((t) => t.blueprint);
+      const inp = document.getElementById("tm-port-link");
+      if (inp) inp.value = buildPortfolioShareUrl(state.toolPortfolioName || "Student Maker", withBp);
     }
     if (e.target.id === "tm-bat-cap" || e.target.id === "tm-bat-load") {
       state.toolBattery = {
@@ -385,11 +507,70 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
       onUpdate();
     }
 
+    if (e.target.closest("#tm-viva-reset")) {
+      state.toolVivaStats = { count: 0, total: 0 };
+      state.toolVivaFeedback = "";
+      onUpdate();
+      return;
+    }
+
+    if (e.target.closest("#tm-weather-fetch")) {
+      const city = document.getElementById("tm-weather-city")?.value.trim() || "Delhi";
+      state.toolWeather = { city, data: null, error: "" };
+      const btn = document.getElementById("tm-weather-fetch");
+      if (btn) { btn.disabled = true; btn.textContent = "…"; }
+      try {
+        const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`);
+        const geo = await geoRes.json();
+        const place = geo?.results?.[0];
+        if (!place) throw new Error("City nahi mila — spelling check karo (e.g. Delhi, Pune, Patna).");
+        const wRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m`);
+        const wData = await wRes.json();
+        const cur = wData?.current || {};
+        const temp = cur.temperature_2m ?? "--";
+        const humidity = cur.relative_humidity_2m ?? "--";
+        const rain = cur.precipitation ?? 0;
+        const wind = cur.wind_speed_10m ?? "--";
+        let ideaTitle = "ESP32 Live Weather Station";
+        let ideaPrompt = `ESP32 aur DHT22 sensor se ${place.name} ke liye live Wi-Fi weather station banana hai.`;
+        if (Number(rain) > 0) {
+          ideaTitle = "Auto Rain Cloth-Line Shield";
+          ideaPrompt = "Baarish aate hi kapde dhakne wala automatic rain protector roof banana hai.";
+        } else if (Number(temp) >= 33) {
+          ideaTitle = "Dual-LDR Auto Solar Tracker";
+          ideaPrompt = "2 LDR sensors aur servo motor se automatic sun-tracking solar panel banana hai.";
+        } else if (Number(humidity) >= 75) {
+          ideaTitle = "Smart Greenhouse Ventilation";
+          ideaPrompt = "High humidity control karne wala DHT22 + fan smart greenhouse banana hai.";
+        }
+        state.toolWeather = {
+          city,
+          error: "",
+          data: {
+            label: `${place.name}${place.country ? `, ${place.country}` : ""}`,
+            temp, humidity, rain, wind, ideaTitle, ideaPrompt,
+          },
+        };
+      } catch (err) {
+        state.toolWeather = { city, data: null, error: err?.message || "Weather load nahi hua — internet check karo." };
+      }
+      onUpdate();
+      return;
+    }
+
+    if (e.target.closest("#tm-port-copy")) {
+      const inp = document.getElementById("tm-port-link");
+      onCopy(inp?.value || window.location.href, "Portfolio link copied! 🗂");
+      return;
+    }
+
     if (e.target.closest("#tm-viva-grade")) {
       const ans = document.getElementById("tm-viva-ans")?.value.trim();
       if (!ans) return onToast("Pehle apna jawab likho!");
       const resEl = document.getElementById("tm-viva-result");
       resEl.innerHTML = `<div class="muted-note">Judge checking answer…</div>`;
+      state.toolVivaStats = state.toolVivaStats || { count: 0, total: 0 };
+      let scoreNum = 7;
       try {
         const fb = await askAiOnce({
           settings: { ...state.prefs, byokKey: state.byokKey, accessCode: state.accessCode },
@@ -398,10 +579,17 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
           userMessage: `Question: ${state.toolVivaQ}\nStudent Answer: ${ans}`,
         });
         state.toolVivaFeedback = fb;
-      } catch (err) {
-        state.toolVivaFeedback = `⚠️ **Judge AI abhi offline hai** (${err?.message || "check connection"}).\n\nSelf-check tip: Apne jawab me sensor ka naam, power safety, aur 1 real-life use zaroor include karo!`;
+        const m = fb.match(/(\d+(?:\.\d+)?)\s*\/\s*10/);
+        scoreNum = m ? Math.min(10, Math.max(0, Math.round(Number(m[1])))) : 7;
+      } catch {
+        const offline = gradeVivaOffline(ans);
+        scoreNum = offline.score;
+        state.toolVivaFeedback = offline.feedback;
       }
-      if (resEl) resEl.innerHTML = `<div class="card success">${renderMarkdown(state.toolVivaFeedback)}</div>`;
+      state.toolVivaStats.count += 1;
+      state.toolVivaStats.total += scoreNum;
+      onUpdate();
+      return;
     }
 
     if (e.target.closest("#tm-dl-poster")) {

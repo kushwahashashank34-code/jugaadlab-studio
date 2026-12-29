@@ -49,7 +49,7 @@ import {
   openExhibitionPoster,
   downloadWordReport,
 } from "./engine/tools.js";
-import { renderToolsModal, bindToolsModalEvents } from "./ui/tools-modal.js";
+import { renderToolsModal, bindToolsModalEvents, decodePortfolioShareHash } from "./ui/tools-modal.js";
 import { createCommunityController } from "./ui/community-modal.js";
 import { icon } from "./ui/icons.js";
 import {
@@ -2690,8 +2690,26 @@ function bindEvents() {
   });
 }
 
-// Check share URL hash on load (supports built-in, AI-generated, custom & converted blueprints!)
+// Check share URL hash on load (supports built-in, AI-generated, custom & converted blueprints + portfolios!)
 function loadSharedProjectIfPresent() {
+  const portfolio = decodePortfolioShareHash(window.location.hash);
+  if (portfolio && portfolio.projects.length > 0) {
+    const t = newThread(`${portfolio.name}'s Portfolio`);
+    const listMd = portfolio.projects
+      .map((p, i) => `${i + 1}. **${p.title}** — \`${p.mcu}\` · _${p.difficulty}_`)
+      .join("\n");
+    t.messages.push({
+      id: `m_port_${Date.now()}`,
+      role: "assistant",
+      content: `# 🗂 ${portfolio.name}'s STEM Portfolio\n\nYe projects **JugaadLab Studio** mein banaye gaye hain:\n\n${listMd}\n\n> Kisi bhi project ka naam chat me likho to uska poora blueprint, diagram aur code ban jayega!`,
+      modeLabel: "Portfolio",
+      timestamp: Date.now(),
+    });
+    state.threads.unshift(t);
+    state.activeThreadId = t.id;
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+    return true;
+  }
   const shared = decodeProjectShareHash(window.location.hash);
   if (!shared?.title) return false;
   let bp = null;

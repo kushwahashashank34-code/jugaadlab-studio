@@ -5,7 +5,7 @@
  * - Never caches /api/* requests.
  */
 
-const CACHE_NAME = "jugaadlab-studio-v5.9";
+const CACHE_NAME = "jugaadlab-studio-v6.0";
 const APP_SHELL = [
   "/",
   "/index.html",
