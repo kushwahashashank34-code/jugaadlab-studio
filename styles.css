@@ -1653,3 +1653,46 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
   color: var(--text-soft);
   text-align: center;
 }
+.starter-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 4px;
+  width: 100%;
+}
+.tpl-match {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-soft);
+}
+.tpl-match.half {
+  background: rgba(245, 158, 11, 0.16);
+  color: #d97706;
+}
+.tpl-match.full {
+  background: rgba(16, 185, 129, 0.16);
+  color: #059669;
+}
+.tpl-need {
+  font-size: 10px;
+  color: var(--text-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.buy-missing-box { padding: 10px 12px; }
+.buy-missing-list { display: flex; flex-direction: column; gap: 7px; margin-top: 9px; }
+.buy-missing-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border);
+}
+.buy-missing-name { font-size: 12px; font-weight: 600; color: var(--text); }
+.buy-missing-name small { color: var(--text-soft); font-weight: 600; }

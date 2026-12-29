@@ -520,14 +520,50 @@ function renderThreads() {
   $("kit-count-badge").textContent = `${state.ownedPartIds.length} owned`;
 }
 
+const TEMPLATE_PART_ALIAS = {
+  soil: "soil-sensor",
+  rain: "rain-sensor",
+  mq2: "gas-mq135",
+  flame: "flame-sensor",
+  ir: "ir-sensor",
+  pir: "pir-sensor",
+  dht22: "dht11",
+  mpu6050: "flex-mpu",
+  l298n: "dc-motor-l298n",
+  hc05: "bluetooth",
+  led: "led-resistor",
+  button: "pushbutton",
+};
+
+function getTemplatePartMatch(template, ownedIds = state.ownedPartIds) {
+  const rawParts = Array.isArray(template?.parts) ? template.parts : [];
+  if (rawParts.length === 0) return { owned: 0, total: 0, pct: 100, missingLabels: [] };
+  const ownedSet = new Set(ownedIds || []);
+  let owned = 0;
+  const missingLabels = [];
+  for (const p of rawParts) {
+    const mapped = TEMPLATE_PART_ALIAS[p] || p;
+    if (ownedSet.has(mapped)) owned += 1;
+    else missingLabels.push(PARTS_CATALOG.find((c) => c.id === mapped)?.label || p);
+  }
+  return { owned, total: rawParts.length, pct: Math.round((owned / rawParts.length) * 100), missingLabels };
+}
+
 function getFilteredTemplates() {
   const cat = state.templateCategory || "all";
   const q = String(state.templateSearch || "").trim().toLowerCase();
-  const list = PROJECT_TEMPLATES.filter((t) => {
-    if (cat !== "all" && t.category !== cat) return false;
+  const list = PROJECT_TEMPLATES.map((t) => ({ ...t, _match: getTemplatePartMatch(t) })).filter((t) => {
+    if (cat === "can-build") {
+      if (t._match.pct < 50 && t._match.total > 0) return false;
+    } else if (cat !== "all" && t.category !== cat) {
+      return false;
+    }
     if (!q) return true;
     return `${t.title} ${t.subtitle} ${t.tag} ${t.level} ${(t.parts || []).join(" ")}`.toLowerCase().includes(q);
   });
+  if (cat === "can-build") {
+    list.sort((a, b) => b._match.pct - a._match.pct || a.budgetInr - b.budgetInr);
+  }
   return list;
 }
 
@@ -537,16 +573,21 @@ function renderTemplateCardsHtml() {
   const visible = state.showAllTemplates || isFiltered ? list : list.slice(0, 6);
   const cards = visible.length
     ? visible
-        .map(
-          (s) => `<button type="button" class="starter-card" data-starter="${escapeHtml(s.prompt)}">
+        .map((s) => {
+          const m = s._match;
+          const matchBadge = m.total > 0
+            ? `<span class="tpl-match ${m.pct === 100 ? "full" : m.pct >= 50 ? "half" : ""}">${m.pct === 100 ? "✓ Ready!" : `${m.owned}/${m.total} parts`}</span>`
+            : `<span class="tpl-match full">No parts</span>`;
+          return `<button type="button" class="starter-card" data-starter="${escapeHtml(s.prompt)}">
             <div class="starter-card-top">
               <span class="starter-tag">${escapeHtml(s.tag)}</span>
               <span class="starter-meta">${escapeHtml(s.level)} · ${s.budgetInr === 0 ? "Free" : `~₹${s.budgetInr}`}</span>
             </div>
             <span class="starter-title">${escapeHtml(s.title)}</span>
             <span class="starter-sub">${escapeHtml(s.subtitle)}</span>
-          </button>`
-        )
+            <div class="starter-card-foot">${matchBadge}${m.missingLabels.length && m.pct >= 50 && m.pct < 100 ? `<span class="tpl-need">Need: ${escapeHtml(m.missingLabels[0].split(" ")[0])}</span>` : ""}</div>
+          </button>`;
+        })
         .join("")
     : `<div class="muted-note" style="grid-column:1/-1;text-align:center;padding:12px">Is search ke liye koi template nahi mila — seedha upar idea likh do!</div>`;
   const toggleHtml = !isFiltered && list.length > 6
@@ -588,7 +629,8 @@ function renderChat() {
     const isH = state.prefs.language === "hinglish";
     const isHi = state.prefs.language === "hindi";
     const { cards, toggleHtml } = renderTemplateCardsHtml();
-    const catPills = TEMPLATE_CATEGORIES.map(
+    const allCats = [{ id: "can-build", label: "🎯 Best Match" }, ...TEMPLATE_CATEGORIES];
+    const catPills = allCats.map(
       (c) => `<button type="button" class="tpl-cat-pill ${state.templateCategory === c.id ? "active" : ""}" data-tpl-cat="${escapeHtml(c.id)}">${escapeHtml(c.label)}</button>`
     ).join("");
     container.innerHTML = `<div class="welcome-hero">
@@ -1270,6 +1312,22 @@ function renderWorkbench() {
         <button type="button" class="pill-btn flex-1" id="btn-copy-shoplist">📋 WhatsApp Shop List</button>
         <button type="button" class="pill-btn" id="btn-wb-kit">Edit Kit</button>
       </div>
+      ${bom.missingCount > 0 ? `<details class="card buy-missing-box">
+        <summary style="cursor:pointer;font-weight:700;font-size:12.5px">🛒 Buy Missing Parts (${bom.missingCount} · ~₹${bom.missingToBuyInr})</summary>
+        <div class="buy-missing-list">
+          ${bom.rows.filter((r) => r.category !== "addon" && !r.owned).map((r) => {
+            const lk = getIndiaBuyLinks(r.name);
+            return `<div class="buy-missing-row">
+              <span class="buy-missing-name">${escapeHtml(r.name)} <small>~₹${r.costInr}</small></span>
+              <span class="buy-links" style="margin-top:0">
+                <a class="buy-link" href="${lk.robu}" target="_blank" rel="noopener noreferrer">Robu</a>
+                <a class="buy-link" href="${lk.amazon}" target="_blank" rel="noopener noreferrer">Amazon</a>
+                <a class="buy-link" href="${lk.flipkart}" target="_blank" rel="noopener noreferrer">Flipkart</a>
+              </span>
+            </div>`;
+          }).join("")}
+        </div>
+      </details>` : ""}
       <div class="card">
         <div class="card-title"><span>Bill of Materials &amp; India Buy Links</span><span class="badge blue">${bom.rows.length} items</span></div>
         ${bom.rows

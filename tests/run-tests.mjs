@@ -1078,4 +1078,13 @@ await test("Templates catalog provides 50+ unique categorized project templates"
   }
 });
 
+await test("India buy links cleaner generates crisp store search URLs", () => {
+  const lk = getIndiaBuyLinks("Arduino Uno / Nano ×1");
+  assert.ok(lk.robu.includes("robu.in") && lk.robu.includes("Arduino%20Uno") && !lk.robu.includes("Nano"));
+  assert.ok(lk.amazon.includes("amazon.in/s?k="));
+  assert.ok(lk.flipkart.includes("flipkart.com/search?q="));
+  const res = getIndiaBuyLinks("LEDs + 220Ω Resistors");
+  assert.ok(res.robu.includes("ohm"), "Should replace Ω with searchable 'ohm'");
+});
+
 console.log(`\nALL ${passed} TESTS PASSED!`);

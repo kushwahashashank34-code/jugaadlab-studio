@@ -90,7 +90,14 @@ export const SLASH_COMMANDS = [
 
 /* ================= 3. India Buy Links (#4) ================= */
 export function getIndiaBuyLinks(partName = "") {
-  const clean = String(partName || "").replace(/[()]/g, " ").replace(/×\s*\d+/g, "").replace(/\s+/g, " ").trim();
+  const clean = String(partName || "")
+    .replace(/\/.*$/g, "") // "Arduino Uno / Nano" -> "Arduino Uno" for sharper store search
+    .replace(/[()]/g, " ")
+    .replace(/×\s*\d+/g, "")
+    .replace(/Ω/g, " ohm ")
+    .replace(/\+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   const q = encodeURIComponent(clean || "arduino sensor");
   return {
     robu: `https://robu.in/?s=${q}&post_type=product`,
