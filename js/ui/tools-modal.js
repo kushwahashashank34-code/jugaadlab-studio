@@ -20,7 +20,59 @@ import {
 } from "../engine/tools.js";
 import { askAiOnce } from "../engine/ai-client.js";
 import { encodeProjectShareUrl } from "../engine/exporter.js";
+import { buildWokwiDiagram } from "../engine/wokwi-circuit.js";
+import { analyzeCircuitSafety } from "../engine/validator.js";
+import { calculateBom } from "../engine/matcher.js";
 import { icon } from "./icons.js";
+
+export const QUIZ_BANK = [
+  { q: "ESP32 ke GPIO pins ka safe maximum logic voltage kya hai?", opts: ["5V", "3.3V", "9V", "12V"], ans: 1, exp: "ESP32 3.3V logic par chalta hai — 5V seedha lagane se pin jal sakta hai!" },
+  { q: "HC-SR04 Ultrasonic sensor kya measure karta hai?", opts: ["Temperature", "Distance", "Gas ppm", "Light"], ans: 1, exp: "HC-SR04 sound waves bhej kar unke return time se distance (cm) nikalta hai." },
+  { q: "Servo motor aur Arduino alag battery se chalate waqt kya zaroori hai?", opts: ["Common GND", "Extra LED", "No resistor", "USB unplug"], ans: 0, exp: "Common GND (dono GND jodna) zaroori hai warna signal reference galat ho jata hai." },
+  { q: "Arduino Uno mein `delay(5000)` ka main problem kya hai?", opts: ["Voltage kam karta hai", "Poora board 5s freeze ho jata hai", "Pin jalata hai", "Memory delete karta hai"], ans: 1, exp: "Blocking delay() ke dauran button ya sensor read nahi hota — `millis()` better hai." },
+  { q: "LED ke saath 220Ω resistor kyun lagate hain?", opts: ["Blinking ke liye", "Excess current rokne ke liye", "Sound ke liye", "Wi-Fi ke liye"], ans: 1, exp: "Bina resistor LED zyada current kheench kar jal sakti hai." },
+  { q: "MQ-2 sensor mainly kya detect karta hai?", opts: ["LPG / Smoke / Gas", "Soil moisture", "Distance", "Angle"], ans: 0, exp: "MQ-2 gas aur smoke leak alarms mein use hota hai." },
+  { q: "ESP32 ka kaunsa pin group Wi-Fi ON hone par analog read ke liye safe hai?", opts: ["ADC2", "ADC1 (GPIO32–39)", "TX/RX", "EN"], ans: 1, exp: "Wi-Fi ON hone par ADC2 conflict karta hai; ADC1 (GPIO32–39) reliable hai." },
+  { q: "MAX30102 module ko school project mein kya bolna sahi hai?", opts: ["Certified BP Machine", "Educational Heart-Rate/SpO2 demo", "X-Ray scanner", "GPS tracker"], ans: 1, exp: "Ye medical-certified diagnostic device nahi hai — sirf educational demo hai." },
+];
+
+export function buildKicadNetlist(bp) {
+  if (!bp) return "";
+  const modules = Array.isArray(bp.diagramModules) ? bp.diagramModules : [];
+  const wiring = Array.isArray(bp.wiring) ? bp.wiring : [];
+  const compLines = modules.map(
+    (m, i) => `    (comp (ref ${String(m.id || `U${i + 1}`).toUpperCase()}) (value "${String(m.label || "Part").replace(/"/g, "")}") (footprint "JugaadLab:${String(m.role || "module")}"))`
+  );
+  const netLines = wiring.map(
+    (w, i) => `    (net (code ${i + 1}) (name "${String(w.note || `${w.fromPin}_${w.toPin}`).replace(/"/g, "")}")\n      (node (ref ${String(w.from || "U1").toUpperCase()}) (pin "${String(w.fromPin || "1")}")) (node (ref ${String(w.to || "MCU").toUpperCase()}) (pin "${String(w.toPin || "1")}")))`
+  );
+  return `(export (version D)\n  (design (source "${String(bp.title || "JugaadLab Project").replace(/"/g, "")}"))\n  (components\n${compLines.join("\n")}\n  )\n  (nets\n${netLines.join("\n")}\n  )\n)\n`;
+}
+
+export function buildTeacherCsv(threads = [], ownedPartIds = []) {
+  const escCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const header = ["Project", "Board", "Safety Score", "Grade", "Core Budget INR", "Wires", "Steps Done", "Viva Ready"].map(escCsv).join(",");
+  const rows = threads
+    .filter((t) => t?.blueprint)
+    .map((t) => {
+      const bp = t.blueprint;
+      const safety = analyzeCircuitSafety(bp);
+      const bom = calculateBom(bp, ownedPartIds);
+      const totalSteps = (bp.setupSteps || []).length;
+      const doneSteps = Object.values(t.checkedSteps || {}).filter(Boolean).length;
+      return [
+        bp.title,
+        bp.mcu || "arduino-uno",
+        safety.score,
+        safety.grade,
+        bom.totalCoreInr,
+        (bp.wiring || []).length,
+        `${doneSteps}/${totalSteps}`,
+        (bp.vivaQA || []).length > 0 ? "Yes" : "No",
+      ].map(escCsv).join(",");
+    });
+  return [header, ...rows].join("\n");
+}
 
 export function gradeVivaOffline(answer = "") {
   const txt = String(answer || "").trim().toLowerCase();
@@ -83,6 +135,9 @@ const TOOL_ITEMS = [
   { id: "viva", ic: "mic", name: "AI Viva Practice", sub: "Questions, marks /10 & score" },
   { id: "weather", ic: "activity", name: "Live Weather Lab", sub: "City weather → IoT ideas" },
   { id: "portfolio", ic: "layers", name: "My Portfolio Link", sub: "Shareable project showcase" },
+  { id: "quiz", ic: "target", name: "Quiz / Exam Mode", sub: "MCQ practice + score" },
+  { id: "pcb", ic: "cpu", name: "PCB / Fritzing Export", sub: ".net netlist & diagram.json" },
+  { id: "teacher", ic: "award", name: "Teacher Dashboard", sub: "Safety, marks & CSV report" },
   { id: "resistor", ic: "sliders", name: "Resistor Reader", sub: "Color code → Ohm value" },
   { id: "battery", ic: "battery", name: "Battery Calc", sub: "Runtime & adapter size" },
   { id: "box", ic: "box", name: "Box Cutout Template", sub: "Cardboard / Acrylic SVG" },
@@ -351,6 +406,102 @@ export function renderToolsModal(state, activeTool, { onSelectProject, onPromptS
     return;
   }
 
+  if (activeTool === "quiz") {
+    const qs = state.toolQuiz || { idx: 0, score: 0, picked: null, done: false };
+    const total = QUIZ_BANK.length;
+    if (qs.done) {
+      const pct = Math.round((qs.score / total) * 100);
+      body.innerHTML = `<div class="card success" style="text-align:center;padding:22px 16px">
+        <div style="font-size:34px;font-weight:900">${qs.score}/${total}</div>
+        <div style="font-weight:700;margin:6px 0">${pct >= 75 ? "🏆 Awesome Engineer!" : pct >= 50 ? "👍 Good Job — Keep Practicing!" : "💪 Great Start — Try Again!"}</div>
+        <div class="muted-note" style="margin-bottom:14px">Accuracy: ${pct}%</div>
+        <button type="button" class="btn-primary" id="tm-quiz-restart">↺ Play Quiz Again</button>
+      </div>`;
+      return;
+    }
+    const itemQ = QUIZ_BANK[qs.idx % total];
+    body.innerHTML = `
+      <div class="bom-stats" style="margin-bottom:10px">
+        <div class="stat-box"><div class="stat-val">${qs.idx + 1}/${total}</div><div class="stat-lbl">Question</div></div>
+        <div class="stat-box"><div class="stat-val emerald">${qs.score}</div><div class="stat-lbl">Correct</div></div>
+        <div class="stat-box"><div class="stat-val">${Math.round((qs.score / Math.max(1, qs.idx + (qs.picked !== null ? 1 : 0))) * 100)}%</div><div class="stat-lbl">Score</div></div>
+      </div>
+      <div class="card" style="margin-bottom:10px">
+        <div style="font-weight:800;font-size:14px;line-height:1.45;margin-bottom:10px">${escapeHtml(itemQ.q)}</div>
+        <div style="display:grid;gap:7px">
+          ${itemQ.opts.map((opt, oi) => {
+            const isPicked = qs.picked === oi;
+            const isRight = oi === itemQ.ans;
+            let cls = "pill-btn";
+            if (qs.picked !== null) {
+              if (isRight) cls = "pill-btn accent";
+              else if (isPicked) cls = "pill-btn warn-btn";
+            }
+            return `<button type="button" class="${cls}" style="justify-content:flex-start;height:auto;padding:10px 12px;text-align:left" data-quiz-opt="${oi}" ${qs.picked !== null ? "disabled" : ""}><strong>${String.fromCharCode(65 + oi)}.</strong>&nbsp;${escapeHtml(opt)}</button>`;
+          }).join("")}
+        </div>
+      </div>
+      ${qs.picked !== null ? `<div class="card ${qs.picked === itemQ.ans ? "success" : "warning"}" style="margin-bottom:10px">
+        <strong>${qs.picked === itemQ.ans ? "✅ Sahi Jawab!" : `❌ Galat! Sahi: ${String.fromCharCode(65 + itemQ.ans)}. ${escapeHtml(itemQ.opts[itemQ.ans])}`}</strong>
+        <div class="muted-note" style="margin:5px 0 0">${escapeHtml(itemQ.exp)}</div>
+      </div>
+      <button type="button" class="btn-primary full" id="tm-quiz-next">${qs.idx + 1 >= total ? "See Final Score →" : "Next Question →"}</button>` : ""}`;
+    return;
+  }
+
+  if (activeTool === "pcb") {
+    if (!bp) {
+      body.innerHTML = `<div class="card warning">Pehle chat me koi hardware project kholo — phir 1 click me uska <strong>KiCad Netlist (.net)</strong> aur <strong>Fritzing/Wokwi diagram.json</strong> export kar sakte ho!</div>`;
+      return;
+    }
+    const netlist = buildKicadNetlist(bp);
+    const built = buildWokwiDiagram(bp);
+    body.innerHTML = `
+      <div class="card" style="margin-bottom:10px">
+        <div class="card-title">🧩 PCB &amp; Schematic Export — ${escapeHtml(bp.title)}</div>
+        <p class="muted-note" style="margin:0">${(bp.diagramModules || []).length} modules · ${(bp.wiring || []).length} pin-to-pin nets. Download karke KiCad, Fritzing ya Wokwi me open karo!</p>
+      </div>
+      <div style="display:grid;gap:8px;margin-bottom:10px">
+        <button type="button" class="btn-primary" id="tm-pcb-dl-net">⬇ Download KiCad Netlist (.net)</button>
+        ${built ? `<button type="button" class="pill-btn" id="tm-pcb-dl-json" style="justify-content:center;padding:10px">⬇ Download Circuit diagram.json (Wokwi/Fritzing)</button>` : ""}
+      </div>
+      <details class="card">
+        <summary style="cursor:pointer;font-weight:700;font-size:12.5px">Preview Netlist (${netlist.split("\n").length} lines)</summary>
+        <pre class="tl-err-pre" style="margin-top:8px">${escapeHtml(netlist.slice(0, 1800))}</pre>
+      </details>`;
+    return;
+  }
+
+  if (activeTool === "teacher") {
+    const withBp = state.threads.filter((t) => t.blueprint);
+    const avgSafety = withBp.length
+      ? Math.round(withBp.reduce((s, t) => s + analyzeCircuitSafety(t.blueprint).score, 0) / withBp.length)
+      : 0;
+    const totalBudget = withBp.reduce((s, t) => s + calculateBom(t.blueprint, state.ownedPartIds).totalCoreInr, 0);
+    body.innerHTML = `
+      <div class="bom-stats" style="margin-bottom:10px">
+        <div class="stat-box"><div class="stat-val">${withBp.length}</div><div class="stat-lbl">Projects</div></div>
+        <div class="stat-box"><div class="stat-val emerald">${avgSafety}/100</div><div class="stat-lbl">Avg Safety</div></div>
+        <div class="stat-box"><div class="stat-val">₹${totalBudget}</div><div class="stat-lbl">Total Est.</div></div>
+      </div>
+      ${withBp.length
+        ? `<div class="card" style="margin-bottom:10px">
+            <div class="card-title"><span>📋 Evaluation Summary</span><button type="button" class="pill-btn accent" id="tm-teacher-csv" style="height:26px;font-size:11px">⬇ CSV Sheet</button></div>
+            ${withBp.map((t) => {
+              const saf = analyzeCircuitSafety(t.blueprint);
+              const bom = calculateBom(t.blueprint, state.ownedPartIds);
+              const done = Object.values(t.checkedSteps || {}).filter(Boolean).length;
+              const tot = (t.blueprint.setupSteps || []).length;
+              return `<div style="padding:8px 0;border-bottom:1px dashed var(--border);font-size:12.5px">
+                <div style="display:flex;justify-content:space-between;gap:8px"><strong>${escapeHtml(t.blueprint.title)}</strong><span class="badge ${saf.score >= 80 ? "ok" : "warn"}">${saf.score} (${saf.grade})</span></div>
+                <div class="muted-note" style="margin:2px 0 0;font-size:11px">Board: ${escapeHtml(t.blueprint.mcu || "uno")} · ₹${bom.totalCoreInr} · Wires: ${(t.blueprint.wiring || []).length} · Steps: ${done}/${tot}</div>
+              </div>`;
+            }).join("")}
+          </div>`
+        : `<div class="card warning">Abhi koi student project saved nahi hai — chat me 1–2 project banao phir teacher evaluation aur CSV report ready milegi!</div>`}`;
+    return;
+  }
+
   if (activeTool === "team") {
     const link = bp ? encodeProjectShareUrl(bp) : window.location.href;
     body.innerHTML = `
@@ -600,6 +751,75 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
       const bp = state.threads.find((t) => t.id === state.activeThreadId)?.blueprint;
       if (bp) { downloadWordReport(bp); onToast("Word report (.doc) downloaded!"); }
     }
+    const quizOpt = e.target.closest("[data-quiz-opt]");
+    if (quizOpt) {
+      const qs = state.toolQuiz || { idx: 0, score: 0, picked: null, done: false };
+      if (qs.picked !== null) return;
+      const pick = Number(quizOpt.dataset.quizOpt);
+      qs.picked = pick;
+      if (pick === QUIZ_BANK[qs.idx % QUIZ_BANK.length].ans) qs.score += 1;
+      state.toolQuiz = qs;
+      onUpdate();
+      return;
+    }
+    if (e.target.closest("#tm-quiz-next")) {
+      const qs = state.toolQuiz || { idx: 0, score: 0, picked: null, done: false };
+      qs.idx += 1;
+      qs.picked = null;
+      if (qs.idx >= QUIZ_BANK.length) qs.done = true;
+      state.toolQuiz = qs;
+      onUpdate();
+      return;
+    }
+    if (e.target.closest("#tm-quiz-restart")) {
+      state.toolQuiz = { idx: 0, score: 0, picked: null, done: false };
+      onUpdate();
+      return;
+    }
+
+    if (e.target.closest("#tm-pcb-dl-net")) {
+      const bp = state.threads.find((t) => t.id === state.activeThreadId)?.blueprint;
+      if (bp) {
+        const blob = new Blob([buildKicadNetlist(bp)], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${String(bp.title || "project").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32)}.net`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1200);
+        onToast("KiCad Netlist (.net) downloaded! 🧩");
+      }
+      return;
+    }
+    if (e.target.closest("#tm-pcb-dl-json")) {
+      const bp = state.threads.find((t) => t.id === state.activeThreadId)?.blueprint;
+      const built = bp ? buildWokwiDiagram(bp) : null;
+      if (built) {
+        const blob = new Blob([built.meta.diagramJson], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "diagram.json";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1200);
+        onToast("diagram.json downloaded! 🔌");
+      }
+      return;
+    }
+
+    if (e.target.closest("#tm-teacher-csv")) {
+      const csv = buildTeacherCsv(state.threads, state.ownedPartIds);
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "jugaadlab-teacher-report.csv";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1200);
+      onToast("Teacher CSV report downloaded! 📋");
+      return;
+    }
+
     if (e.target.closest("#tm-team-copy")) {
       const bp = state.threads.find((t) => t.id === state.activeThreadId)?.blueprint;
       onCopy(bp ? encodeProjectShareUrl(bp) : window.location.href, "Team link copied!");

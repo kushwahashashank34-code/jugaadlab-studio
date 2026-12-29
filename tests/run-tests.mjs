@@ -1105,4 +1105,16 @@ await test("Portfolio share URL roundtrips cleanly & offline viva grading scores
   assert.ok(strong.feedback.includes("/10"), "Feedback must include /10 score");
 });
 
+await test("Quiz bank, KiCad netlist export & Teacher CSV report work cleanly", async () => {
+  const { QUIZ_BANK, buildKicadNetlist, buildTeacherCsv } = await import("../js/ui/tools-modal.js");
+  assert.ok(QUIZ_BANK.length >= 6, "Quiz bank must have multiple MCQs");
+  for (const item of QUIZ_BANK) {
+    assert.ok(item.q && item.opts.length === 4 && item.ans >= 0 && item.ans < 4 && item.exp);
+  }
+  const net = buildKicadNetlist(BLUEPRINTS["smart-dustbin"]);
+  assert.ok(net.includes("(export (version D)") && net.includes("(components") && net.includes("(nets"));
+  const csv = buildTeacherCsv([{ blueprint: BLUEPRINTS["smart-dustbin"], checkedSteps: { 0: true } }], ["arduino-uno"]);
+  assert.ok(csv.includes("Safety Score") && csv.includes("Touchless Smart Dustbin"));
+});
+
 console.log(`\nALL ${passed} TESTS PASSED!`);
