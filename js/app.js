@@ -92,6 +92,13 @@ function newThread(title = "New Project Idea") {
   };
 }
 
+// Restore saved Accessibility preferences on boot
+try {
+  for (const cls of ["jl-high-contrast", "jl-large-text", "jl-reduced-motion"]) {
+    if (localStorage.getItem(cls) === "1") document.documentElement.classList.add(cls);
+  }
+} catch {}
+
 // Application State
 const state = {
   threads: (() => {

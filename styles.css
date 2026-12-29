@@ -1696,3 +1696,26 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
 }
 .buy-missing-name { font-size: 12px; font-weight: 600; color: var(--text); }
 .buy-missing-name small { color: var(--text-soft); font-weight: 600; }
+
+/* Accessibility Modes (persistent via localStorage) */
+html.jl-high-contrast {
+  --border: #64748b;
+  --border-strong: #94a3b8;
+  --text-muted: var(--text);
+}
+html.jl-high-contrast .pill-btn,
+html.jl-high-contrast .icon-btn,
+html.jl-high-contrast .starter-card,
+html.jl-high-contrast .card {
+  border-width: 2px !important;
+}
+html.jl-large-text body { font-size: 17px; }
+html.jl-large-text .msg-row.assistant .msg-bubble { font-size: 17px !important; line-height: 1.7; }
+html.jl-large-text .starter-title { font-size: 15.5px; }
+html.jl-reduced-motion *,
+html.jl-reduced-motion *::before,
+html.jl-reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

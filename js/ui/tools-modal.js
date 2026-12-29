@@ -140,6 +140,9 @@ const TOOL_ITEMS = [
   { id: "quiz", ic: "target", name: "Quiz / Exam Mode", sub: "MCQ practice + score" },
   { id: "pcb", ic: "cpu", name: "PCB / Fritzing Export", sub: ".net netlist & diagram.json" },
   { id: "teacher", ic: "award", name: "Teacher Dashboard", sub: "Safety, marks & CSV report" },
+  { id: "videos", ic: "volume", name: "Video Tutorials", sub: "Project demos & YouTube guides" },
+  { id: "imggen", ic: "sparkles", name: "Concept Card Gen", sub: "Custom project PNG graphic" },
+  { id: "a11y", ic: "shield", name: "Accessibility", sub: "High contrast & big text" },
   { id: "resistor", ic: "sliders", name: "Resistor Reader", sub: "Color code → Ohm value" },
   { id: "battery", ic: "battery", name: "Battery Calc", sub: "Runtime & adapter size" },
   { id: "box", ic: "box", name: "Box Cutout Template", sub: "Cardboard / Acrylic SVG" },
@@ -548,6 +551,70 @@ export function renderToolsModal(state, activeTool, { onSelectProject, onPromptS
     return;
   }
 
+  if (activeTool === "videos") {
+    const q = encodeURIComponent(`${bp?.title || "Arduino beginner project"} tutorial hinglish`);
+    const topics = [
+      ["Arduino Uno Full Beginner Guide", "arduino uno beginner tutorial hindi"],
+      ["HC-SR04 Ultrasonic Sensor Wiring", "hc-sr04 ultrasonic sensor arduino hindi"],
+      ["ESP32 Wi-Fi IoT Basics", "esp32 tutorial for beginners hindi"],
+      ["Servo Motor SG90 Control", "sg90 servo motor arduino tutorial"],
+      ["Breadboard & Resistor Basics", "breadboard basics electronics hindi"],
+    ];
+    body.innerHTML = `
+      <div class="card" style="margin-bottom:10px">
+        <div class="card-title">🎬 Video Tutorials &amp; Live Demos</div>
+        <p class="muted-note" style="margin:0">YouTube par apne project ka step-by-step video dekho:</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <a class="btn-primary" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/@jugaad_lab">▶ @jugaad_lab Channel</a>
+          <a class="pill-btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/results?search_query=${q}">🔍 Search: ${escapeHtml((bp?.title || "Project").slice(0, 22))}</a>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Popular Beginner Tutorials</div>
+        ${topics.map(([titleTxt, search]) => `<a class="part-row" style="text-decoration:none;color:inherit;align-items:center" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/results?search_query=${encodeURIComponent(search)}">
+          <div><div class="part-name">▶ ${escapeHtml(titleTxt)}</div><div class="part-purpose">Opens YouTube search</div></div>
+          <span class="badge blue">Watch ↗</span>
+        </a>`).join("")}
+      </div>`;
+    return;
+  }
+
+  if (activeTool === "imggen") {
+    const titleVal = state.toolImgTitle || bp?.title || "My Science Exhibition Project";
+    const subVal = state.toolImgSub || bp?.domain || "Arduino / ESP32 Smart Prototype";
+    body.innerHTML = `
+      <div class="card" style="margin-bottom:10px">
+        <div class="card-title">🎨 Project Concept Card Generator</div>
+        <p class="muted-note" style="margin:0">Apne project ke liye ek crisp, shareable <strong>PNG Concept Graphic</strong> banao (ye illustrative poster graphic hai, asli hardware photo nahi).</p>
+      </div>
+      <div class="field-group"><label class="field-label" for="tm-img-title">Project Title</label><input id="tm-img-title" type="text" class="field-input" value="${escapeHtml(titleVal)}" maxlength="54" /></div>
+      <div class="field-group"><label class="field-label" for="tm-img-sub">Subtitle / Sensors</label><input id="tm-img-sub" type="text" class="field-input" value="${escapeHtml(subVal)}" maxlength="70" /></div>
+      <canvas id="tm-img-canvas" width="960" height="540" style="width:100%;border-radius:12px;border:1px solid var(--border);margin-bottom:10px;display:block;background:#0b1120"></canvas>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="pill-btn" id="tm-img-render">↻ Refresh Preview</button>
+        <button type="button" class="btn-primary" id="tm-img-dl">⬇ Download PNG Graphic</button>
+      </div>`;
+    setTimeout(() => drawConceptCardCanvas(titleVal, subVal, bp), 10);
+    return;
+  }
+
+  if (activeTool === "a11y") {
+    const hc = document.documentElement.classList.contains("jl-high-contrast");
+    const lg = document.documentElement.classList.contains("jl-large-text");
+    const rm = document.documentElement.classList.contains("jl-reduced-motion");
+    body.innerHTML = `
+      <div class="card" style="margin-bottom:10px">
+        <div class="card-title">♿ Accessibility Settings</div>
+        <p class="muted-note" style="margin:0">Padhne mein aur aasaani ke liye ye settings toggle karo — ye automatically save hoti hain.</p>
+      </div>
+      <div style="display:grid;gap:8px">
+        <button type="button" class="pill-btn ${hc ? "accent" : ""}" id="tm-a11y-hc" aria-pressed="${hc}" style="justify-content:space-between;padding:12px 14px;height:auto"><span><strong>High Contrast Mode</strong><br/><small style="opacity:0.8">Stronger borders &amp; sharper text</small></span><span>${hc ? "ON ✓" : "OFF"}</span></button>
+        <button type="button" class="pill-btn ${lg ? "accent" : ""}" id="tm-a11y-lg" aria-pressed="${lg}" style="justify-content:space-between;padding:12px 14px;height:auto"><span><strong>Large Readable Text</strong><br/><small style="opacity:0.8">Bigger font across chat &amp; tabs</small></span><span>${lg ? "ON ✓" : "OFF"}</span></button>
+        <button type="button" class="pill-btn ${rm ? "accent" : ""}" id="tm-a11y-rm" aria-pressed="${rm}" style="justify-content:space-between;padding:12px 14px;height:auto"><span><strong>Reduce Motion</strong><br/><small style="opacity:0.8">Calmer interface without animations</small></span><span>${rm ? "ON ✓" : "OFF"}</span></button>
+      </div>`;
+    return;
+  }
+
   if (activeTool === "team") {
     const link = bp ? encodeProjectShareUrl(bp) : window.location.href;
     const roomCode = (bp?.title || "LAB").replace(/[^A-Za-z0-9]/g, "").slice(0, 6).toUpperCase() + "-" + ((bp?.wiring || []).length || 1) + "W";
@@ -562,6 +629,60 @@ export function renderToolsModal(state, activeTool, { onSelectProject, onPromptS
         <a class="pill-btn" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(`Hey! Hamare JugaadLab project (Room ${roomCode}) ko yahan kholo: ${link}`)}">💬 Share on WhatsApp</a>
         <button type="button" class="pill-btn" id="tm-team-open-comm">👥 Open Live Chat</button>
       </div>`;
+  }
+}
+
+function drawConceptCardCanvas(title, sub, bp = null) {
+  const c = document.getElementById("tm-img-canvas");
+  if (!c) return;
+  const ctx = c.getContext("2d");
+  if (!ctx) return;
+  const w = c.width, h = c.height;
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, "#0b1120");
+  bg.addColorStop(0.55, "#172554");
+  bg.addColorStop(1, "#0f766e");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+  // Subtle blueprint grid
+  ctx.strokeStyle = "rgba(148,163,184,0.12)";
+  ctx.lineWidth = 1;
+  for (let x = 0; x < w; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+  for (let y = 0; y < h; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+  // Badge
+  ctx.fillStyle = "rgba(56,189,248,0.22)";
+  ctx.fillRect(54, 52, 270, 38);
+  ctx.fillStyle = "#7dd3fc";
+  ctx.font = "700 17px system-ui, sans-serif";
+  ctx.fillText("JUGAADLAB STUDIO · CONCEPT CARD", 68, 77);
+  // Main title
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "800 50px system-ui, sans-serif";
+  const words = String(title || "STEM Project").split(/\s+/);
+  let line = "", y = 178;
+  for (const wd of words) {
+    const test = line ? `${line} ${wd}` : wd;
+    if (ctx.measureText(test).width > w - 110 && line) { ctx.fillText(line, 54, y); y += 58; line = wd; }
+    else line = test;
+  }
+  if (line) ctx.fillText(line, 54, y);
+  // Subtitle
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = "600 25px system-ui, sans-serif";
+  ctx.fillText(String(sub || "Arduino / ESP32 Smart Prototype").slice(0, 58), 54, Math.min(h - 140, y + 48));
+  // Bottom chip bar
+  const chips = bp
+    ? [`Board: ${bp.mcu || "arduino"}`, `${(bp.components || []).length} Parts`, `${(bp.wiring || []).length} Wires`, "Illustrative Concept"]
+    : ["Arduino / ESP32", "Student STEM Prototype", "Illustrative Concept"];
+  let cx = 54;
+  ctx.font = "700 18px ui-monospace, monospace";
+  for (const ch of chips) {
+    const tw = ctx.measureText(ch).width + 32;
+    ctx.fillStyle = "rgba(255,255,255,0.14)";
+    ctx.fillRect(cx, h - 98, tw, 44);
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillText(ch, cx + 16, h - 69);
+    cx += tw + 14;
   }
 }
 
@@ -582,6 +703,12 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
         const inp = document.getElementById("tm-finder-q");
         if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
       }, 0);
+    }
+    if (e.target.id === "tm-img-title" || e.target.id === "tm-img-sub") {
+      state.toolImgTitle = document.getElementById("tm-img-title")?.value || "";
+      state.toolImgSub = document.getElementById("tm-img-sub")?.value || "";
+      const bp = state.threads.find((t) => t.id === state.activeThreadId)?.blueprint || null;
+      drawConceptCardCanvas(state.toolImgTitle || "My Project", state.toolImgSub || "JugaadLab Studio", bp);
     }
     if (e.target.id === "tm-ar-opacity" || e.target.id === "tm-ar-scale" || e.target.id === "tm-ar-tilt") {
       state.toolAr = {
@@ -883,6 +1010,36 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
       return;
     }
 
+    if (e.target.closest("#tm-img-render")) {
+      const bp = state.threads.find((t) => t.id === state.activeThreadId)?.blueprint || null;
+      drawConceptCardCanvas(
+        document.getElementById("tm-img-title")?.value || "My Project",
+        document.getElementById("tm-img-sub")?.value || "JugaadLab Studio",
+        bp
+      );
+      return;
+    }
+    if (e.target.closest("#tm-img-dl")) {
+      const canvas = document.getElementById("tm-img-canvas");
+      if (canvas) {
+        const a = document.createElement("a");
+        a.href = canvas.toDataURL("image/png");
+        a.download = "jugaadlab-concept-card.png";
+        a.click();
+        onToast("Concept card PNG downloaded! 🎨");
+      }
+      return;
+    }
+    if (e.target.closest("#tm-a11y-hc") || e.target.closest("#tm-a11y-lg") || e.target.closest("#tm-a11y-rm")) {
+      const map = { "tm-a11y-hc": "jl-high-contrast", "tm-a11y-lg": "jl-large-text", "tm-a11y-rm": "jl-reduced-motion" };
+      const id = e.target.closest("button").id;
+      const cls = map[id];
+      const on = document.documentElement.classList.toggle(cls);
+      try { localStorage.setItem(cls, on ? "1" : "0"); } catch {}
+      onToast(`${on ? "Enabled" : "Disabled"}!`);
+      onUpdate();
+      return;
+    }
     if (e.target.closest("#tm-ar-cam-start")) {
       const video = document.getElementById("tm-ar-video");
       const stopBtn = document.getElementById("tm-ar-cam-stop");
