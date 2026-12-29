@@ -1462,7 +1462,44 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
 }
 .md-flow-arrow { text-align: center; font-size: 14px; font-weight: 800; color: var(--text-soft); line-height: 1; padding: 1px 0; }
 
-/* Liquid Glass / Water-Drop Glossy Icons & Buttons */
+/* Colorful, Easy-to-Scan Section Headings (distinct color per section!) */
+.msg-row.assistant .md-h-2 {
+  font-size: 17.5px !important;
+  border-radius: 10px !important;
+  padding: 7px 12px !important;
+  border-left: 4px solid #3b82f6 !important;
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.14), transparent 90%) !important;
+  color: #2563eb !important;
+}
+[data-theme="dark"] .msg-row.assistant .md-h-2 { color: #60a5fa !important; }
+.msg-row.assistant .md-h-2:nth-of-type(4n + 2) {
+  border-left-color: #10b981 !important;
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.14), transparent 90%) !important;
+  color: #059669 !important;
+}
+[data-theme="dark"] .msg-row.assistant .md-h-2:nth-of-type(4n + 2) { color: #34d399 !important; }
+.msg-row.assistant .md-h-2:nth-of-type(4n + 3) {
+  border-left-color: #8b5cf6 !important;
+  background: linear-gradient(90deg, rgba(139, 92, 246, 0.14), transparent 90%) !important;
+  color: #7c3aed !important;
+}
+[data-theme="dark"] .msg-row.assistant .md-h-2:nth-of-type(4n + 3) { color: #a78bfa !important; }
+.msg-row.assistant .md-h-2:nth-of-type(4n + 4) {
+  border-left-color: #f59e0b !important;
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.14), transparent 90%) !important;
+  color: #d97706 !important;
+}
+[data-theme="dark"] .msg-row.assistant .md-h-2:nth-of-type(4n + 4) { color: #fbbf24 !important; }
+
+/* Colorful crisp table headers & alternating subtle zebra rows */
+.md-table thead tr {
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.14), rgba(16, 185, 129, 0.08));
+}
+.md-table th { color: var(--accent) !important; font-size: 12.5px; letter-spacing: 0.01em; }
+.md-table tbody tr:nth-child(even) { background: rgba(148, 163, 184, 0.06); }
+.md-table td:last-child { font-weight: 600; color: var(--text); }
+
+/* Clean, Subtle Glass Icons & Buttons (toned down — classy, NOT bubbly!) */
 .brand-badge,
 .msg-avatar,
 .send-btn,
@@ -1472,62 +1509,44 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
 .action-pill,
 .depth-pill {
   position: relative;
-  overflow: hidden;
-  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+  transition: transform 0.14s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
 }
 
 .icon-btn,
 .pill-btn,
 .action-pill,
 .tool-icon-well {
-  border-radius: 13px;
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.86), rgba(241, 245, 249, 0.68));
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  box-shadow:
-    0 6px 18px rgba(15, 23, 42, 0.08),
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.95),
-    inset 0 -2px 5px rgba(37, 99, 235, 0.06);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 [data-theme="dark"] .icon-btn,
 [data-theme="dark"] .pill-btn,
 [data-theme="dark"] .action-pill,
 [data-theme="dark"] .tool-icon-well {
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.05) 58%, rgba(56, 189, 248, 0.08));
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.32),
-    inset 0 1.5px 1.2px rgba(255, 255, 255, 0.38),
-    inset 0 -3px 8px rgba(59, 130, 246, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .brand-badge,
 .msg-avatar,
 .send-btn,
 .pill-btn.accent {
-  border-radius: 13px;
-  background: linear-gradient(145deg, #60a5fa 0%, #2563eb 52%, #059669 100%);
-  border: 1px solid rgba(255, 255, 255, 0.42);
-  box-shadow:
-    0 8px 22px rgba(37, 99, 235, 0.34),
-    inset 0 2px 2px rgba(255, 255, 255, 0.55),
-    inset 0 -3px 6px rgba(2, 6, 23, 0.22);
+  border-radius: 10px;
+  background: linear-gradient(135deg, #2563eb 0%, #0d9488 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
-/* Water-drop top-left glossy reflection arc */
+/* Remove overdone glossy white bubble highlight */
 .icon-btn::before,
 .brand-badge::before,
 .msg-avatar::before,
 .send-btn::before,
 .tool-icon-well::before {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 14%;
-  right: 14%;
-  height: 40%;
-  border-radius: 999px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.48), rgba(255, 255, 255, 0.04));
-  pointer-events: none;
+  content: none;
 }
 
 .icon-btn:active,
@@ -1535,11 +1554,11 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
 .action-pill:active,
 .send-btn:active,
 .tool-card:active {
-  transform: scale(0.93);
+  transform: scale(0.95);
 }
 .icon-btn:hover,
 .pill-btn:hover,
 .action-pill:hover {
   transform: translateY(-1px);
-  border-color: rgba(96, 165, 250, 0.65);
+  border-color: rgba(59, 130, 246, 0.55);
 }
