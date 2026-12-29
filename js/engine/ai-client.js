@@ -362,9 +362,14 @@ function hydrateAiBlueprint(candidate, fallbackBase) {
       },
     };
   }
+  const hasRealCode = typeof candidate.code === "string" && candidate.code.trim().length > 20;
   return {
     ...base,
     ...candidate,
+    code: hasRealCode ? candidate.code : base.code,
+    codeLanguage: hasRealCode ? (candidate.codeLanguage || base.codeLanguage) : base.codeLanguage,
+    wiring: Array.isArray(candidate.wiring) && candidate.wiring.length > 0 ? candidate.wiring : base.wiring,
+    diagramModules: Array.isArray(candidate.diagramModules) && candidate.diagramModules.length > 0 ? candidate.diagramModules : base.diagramModules,
     id: `ai_${Date.now()}`,
     simulator,
   };

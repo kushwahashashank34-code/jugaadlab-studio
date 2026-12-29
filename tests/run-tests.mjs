@@ -836,9 +836,16 @@ await test("Real compiler uploads AVR Intel HEX & ESP32 binary and translates er
   assert.equal(fail.ok, false);
   assert.ok(/LED_PIN/.test(fail.tip) && /define/i.test(fail.tip));
   assert.ok(translateCompileError("expected ';' before '}' token").includes("semicolon"));
-  const offline = await compileArduinoSketch("void setup(){}", uno, async () => { throw new Error("offline"); });
+  const offline = await compileArduinoSketch("void setup(){} void loop(){}", uno, async () => { throw new Error("offline"); });
   assert.equal(offline.ok, false);
   assert.ok(/Offline Quick Check/.test(offline.tip));
+  const empty = await compileArduinoSketch("   ", uno, fakeFetch);
+  assert.equal(empty.ok, false);
+  assert.ok(/khaali/i.test(empty.tip));
+  const noSetup = await compileArduinoSketch("print('hello')", uno, fakeFetch);
+  assert.equal(noSetup.ok, false);
+  assert.ok(/setup\(\)/.test(noSetup.tip));
+  assert.ok(translateCompileError("fatal error: DHT.h: No such file or directory").includes("DHT.h"));
 });
 
 await test("Wokwi Embed protocol client sends commands and streams real serial data", () => {

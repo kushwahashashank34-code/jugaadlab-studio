@@ -356,6 +356,8 @@ export function translateCompileError(stderr = "", stdout = "") {
   const text = `${stderr || ""}\n${stdout || ""}`;
   if (!text.trim()) return "";
   const tips = [];
+  const libErr = text.match(/fatal error:\s*([^:\n]+\.h):\s*No such file or directory/i);
+  if (libErr) tips.push(`Library '${libErr[1]}' online compiler me installed nahi hai — built-in code/Servo.h use karo ya bina external library wala version maango.`);
   const nameErr = text.match(/'([^']+)' was not declared in this scope/);
   if (nameErr) tips.push(`'${nameErr[1]}' likha gaya hai par define nahi hua — spelling check karo ya upar const int ${nameErr[1]} = ...; likho.`);
   if (/expected ';' before|expected ':' before/.test(text)) tips.push("Kisi line ke end par ';' (semicolon) missing hai.");
@@ -373,14 +375,35 @@ export function translateCompileError(stderr = "", stdout = "") {
  */
 export async function compileArduinoSketch(sketch, profile, fetchImpl = globalThis.fetch) {
   if (!profile) return { ok: false, tip: "Ye software-only project hai — circuit compile nahi hota." };
+  // Clean accidental markdown fences if pasted from chat
+  let cleanSketch = String(sketch || "").trim();
+  const fenceMatch = cleanSketch.match(/^```[a-zA-Z0-9_+-]*\n([\s\S]*?)```$/);
+  if (fenceMatch) cleanSketch = fenceMatch[1].trim();
+
+  if (!cleanSketch) {
+    return {
+      ok: false,
+      stderr: "Empty sketch",
+      tip: "Code editor khaali hai! Chat me 'code do' likho ya ↺ Original Code dabao, phir ▶ Run karo.",
+    };
+  }
+  if (!/\bvoid\s+setup\s*\(/.test(cleanSketch) || !/\bvoid\s+loop\s*\(/.test(cleanSketch)) {
+    return {
+      ok: false,
+      stderr: "Missing setup() or loop()",
+      tip: "Arduino code me `void setup()` aur `void loop()` dono hone chahiye. Chat me 'Arduino C++ code do' likho ya ✨ Auto-Fix dabao.",
+    };
+  }
+
+  const timeoutMs = profile.family === "esp32" ? 65000 : 35000;
   const ac = typeof AbortController === "function" ? new AbortController() : null;
-  const timer = ac ? setTimeout(() => ac.abort(), 45000) : null;
+  const timer = ac ? setTimeout(() => ac.abort(), timeoutMs) : null;
   try {
     const res = await fetchImpl(HEXI_BUILD_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       ...(ac ? { signal: ac.signal } : {}),
-      body: JSON.stringify({ sketch: String(sketch || ""), board: profile.hexi }),
+      body: JSON.stringify({ sketch: cleanSketch, board: profile.hexi }),
     });
     const data = await res.json().catch(() => ({}));
     const stderr = String(data.stderr || "");
@@ -407,7 +430,7 @@ export async function compileArduinoSketch(sketch, profile, fetchImpl = globalTh
     return {
       ok: false,
       tip: timedOut
-        ? "Compiler ne 45 second se zyada time liya (server busy). Thodi der baad ▶ dobara dabao ya ⚡ Offline Quick Check use karo."
+        ? `Compiler ne ${Math.round(timeoutMs / 1000)} second se zyada time liya (server busy). Thodi der baad ▶ dobara dabao ya ⚡ Offline Quick Check use karo.`
         : "Compiler se connection nahi hua (offline ya network block). ⚡ Offline Quick Check use karo ya baad me dobara ▶ dabao.",
       detail: String(err?.message || err),
     };

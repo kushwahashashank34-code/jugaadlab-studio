@@ -931,8 +931,9 @@ async function runRealCircuit({ sensorMode = state.testLab.sensorMode || "normal
   state.testLab.sensorMode = sensorMode;
   const modeLabel = sensorMode === "trigger" ? "Alert Test" : "Normal";
   updateWokwiStatus("⚙ Real Compiler Chal Raha Hai...", "warn");
+  const eta = profile.family === "esp32" ? "20–40 second" : "3–8 second";
   renderWokwiNotice(`<div class="card tl-idle"><div style="font-size:13px;font-weight:700">⚙ Asli ${escapeHtml(profile.label)} firmware ban raha hai…</div>
-    <div class="muted-note" style="margin-top:4px">Ye asli Arduino/ESP32 compiler hai — 2–5 second lag sakte hain.</div></div>`);
+    <div class="muted-note" style="margin-top:4px">Ye asli Arduino/ESP32 compiler hai — ${eta} lag sakte hain.</div></div>`);
   try {
     const compiled = await compileArduinoSketch(code, profile);
     state.testLab.compile = compiled;
