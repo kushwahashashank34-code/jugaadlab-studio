@@ -22,11 +22,12 @@ export function buildCorsHeaders(request, env = {}) {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  const isReqLocal = /^(localhost|127\.0\.0\.1)$/i.test(reqUrl.hostname);
+  const isOriginLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
   const allowed =
     !origin ||
     sameOrigin ||
-    isLocal ||
+    (isOriginLocal && (isReqLocal || allowList.length === 0)) ||
     (allowList.length > 0 && allowList.includes(origin));
 
   const headers = {

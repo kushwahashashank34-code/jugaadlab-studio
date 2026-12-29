@@ -96,6 +96,34 @@ function sanitizeHistory(raw) {
     .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_MESSAGE_CHARS) }));
 }
 
+function sanitizeMeta(raw) {
+  if (!raw || typeof raw !== "object") return {};
+  return {
+    userId: String(raw.userId || "").trim().slice(0, 64),
+    visitorId: String(raw.visitorId || "").trim().slice(0, 64),
+    name: String(raw.name || "Guest").trim().slice(0, 60),
+    city: String(raw.city || "").trim().slice(0, 60),
+    language: String(raw.language || "hinglish").trim().slice(0, 20),
+    activeProject: String(raw.activeProject || "").trim().slice(0, 100),
+  };
+}
+
+function getClientIp(request) {
+  const cfIp = request.headers.get("CF-Connecting-IP");
+  if (cfIp && cfIp.trim()) return cfIp.trim().slice(0, 64);
+  const xff = request.headers.get("X-Forwarded-For") || "";
+  const first = xff.split(",")[0].trim();
+  return first ? first.slice(0, 64) : "local";
+}
+
+function readWithTimeout(reader, ms = 30000) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Upstream stream stalled")), ms);
+  });
+  return Promise.race([reader.read(), timeout]).finally(() => clearTimeout(timer));
+}
+
 async function fetchWithTimeout(url, options, timeoutMs = UPSTREAM_TIMEOUT_MS) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -211,7 +239,7 @@ async function streamOpenAICompatible({ endpoint, apiKey, model, systemPrompt, h
   let buf = "";
   let fullText = "";
   while (true) {
-    const { value, done } = await reader.read();
+    const { value, done } = await readWithTimeout(reader, 30000);
     if (done) break;
     buf += decoder.decode(value, { stream: true });
     const lines = buf.split("\n");
@@ -280,7 +308,7 @@ async function streamGemini({ apiKey, model, systemPrompt, history, userMessage,
   let buf = "";
   let fullText = "";
   while (true) {
-    const { value, done } = await reader.read();
+    const { value, done } = await readWithTimeout(reader, 30000);
     if (done) break;
     buf += decoder.decode(value, { stream: true });
     const lines = buf.split("\n");
@@ -389,7 +417,7 @@ export async function onRequestPost(context) {
     );
   }
 
-  const ip = request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "local";
+  const ip = getClientIp(request);
   const quota = checkRateLimit(ip, env);
   if (!quota.ok) {
     return new Response(
@@ -420,7 +448,7 @@ export async function onRequestPost(context) {
 
   const systemPrompt = typeof body?.systemPrompt === "string" ? body.systemPrompt.slice(0, MAX_SYSTEM_CHARS) : "";
   const history = sanitizeHistory(body?.history);
-  const meta = body?.userMeta && typeof body.userMeta === "object" ? body.userMeta : {};
+  const meta = sanitizeMeta(body?.userMeta);
   const sessionUser = await getSessionUser(request, env).catch(() => null);
   const adminCfg = await getAdminConfig(env);
   if (adminCfg.features?.maintenanceMode) {

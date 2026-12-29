@@ -150,9 +150,17 @@ export async function onRequestGoogleLogin(context) {
   }
 
   try {
-    const verifyRes = await fetch(
-      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
-    );
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 8000);
+    let verifyRes;
+    try {
+      verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`,
+        { signal: ac.signal }
+      );
+    } finally {
+      clearTimeout(timer);
+    }
     if (!verifyRes.ok) {
       return new Response(JSON.stringify({ error: "Invalid or expired Google token." }), { status: 401, headers });
     }

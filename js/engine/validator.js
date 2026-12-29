@@ -42,12 +42,27 @@ export function analyzeCircuitSafety(blueprint) {
   const wiring = blueprint.wiring || [];
   const components = blueprint.components || [];
 
-  // 1. Check duplicate MCU pin assignments
+  // 1. Check duplicate MCU pin assignments (works with ANY MCU module id, not just literal "mcu"!)
+  const mcuIds = new Set(["mcu"]);
+  const powerIds = new Set(["power"]);
+  for (const mod of blueprint.diagramModules || []) {
+    if (mod?.role === "mcu" && mod.id) mcuIds.add(String(mod.id).toLowerCase());
+    if (mod?.role === "power" && mod.id) powerIds.add(String(mod.id).toLowerCase());
+  }
+  const isMcuRef = (ref) => {
+    const low = String(ref || "").toLowerCase().trim();
+    return mcuIds.has(low) || /^(arduino|uno|nano|mega|esp32|esp8266|nodemcu|pico|mcu|controller|board)$/.test(low);
+  };
+  const isPowerRef = (ref) => {
+    const low = String(ref || "").toLowerCase().trim();
+    return powerIds.has(low) || /power|battery|supply|adapter|18650/.test(low);
+  };
+
   const pinUsage = new Map();
   for (const w of wiring) {
     const mcuPins = [];
-    if (w.to === "mcu" && w.toPin) mcuPins.push({ pin: w.toPin, label: `${w.from}:${w.fromPin}` });
-    if (w.from === "mcu" && w.fromPin) mcuPins.push({ pin: w.fromPin, label: `${w.to}:${w.toPin}` });
+    if (isMcuRef(w.to) && w.toPin) mcuPins.push({ pin: w.toPin, label: `${w.from}:${w.fromPin}` });
+    if (isMcuRef(w.from) && w.fromPin) mcuPins.push({ pin: w.fromPin, label: `${w.to}:${w.toPin}` });
 
     for (const entry of mcuPins) {
       const normalized = entry.pin.toUpperCase().split(/[\/\s,]+/).filter(Boolean);
@@ -74,7 +89,9 @@ export function analyzeCircuitSafety(blueprint) {
   if (is3v3) {
     const boardLabel = isPi ? "Raspberry Pi Pico" : "ESP32";
     const fiveVSensors = components.filter(
-      (c) => /mq-|hc-?sr04|ultrasonic|soil|flame/i.test(c.name) && c.category !== "addon"
+      (c) => (/mq-|hc-?sr04|ultrasonic|soil|flame/i.test(c.name) || /^5v$/i.test(String(c.voltage || "").trim())) &&
+        !/esp|arduino|power|battery|supply|adapter|18650/i.test(c.name) &&
+        c.category !== "addon"
     );
     const hasDivider = components.some((c) => /divider|level\s*shift|1k/i.test(c.name)) ||
       wiring.some((w) => /div|1k|3\.3v/i.test(`${w.note || ""} ${w.fromPin || ""}`));
@@ -106,6 +123,18 @@ export function analyzeCircuitSafety(blueprint) {
           });
         }
       }
+      // Check ESP32 input-only pins (GPIO34-39) driven as outputs
+      const inputOnlyPins = new Set(["GPIO34", "GPIO35", "GPIO36", "GPIO39", "D34", "D35", "D36", "D39"]);
+      for (const [pin, users] of pinUsage.entries()) {
+        if (inputOnlyPins.has(pin) && /\b(led|relay|buzzer|servo|motor|pump|trig|pwm)\b/i.test(users.join(" "))) {
+          score -= 20;
+          issues.push({
+            level: "error",
+            title: `ESP32 Input-Only Pin Used as Output (${pin})`,
+            detail: `${pin} on ESP32 is input-only (no output driver or internal pull-up). Move ${users[0]} to GPIO18, GPIO19, GPIO23, or GPIO25.`,
+          });
+        }
+      }
     }
   }
 
@@ -126,7 +155,11 @@ export function analyzeCircuitSafety(blueprint) {
   const hasHighLoad = components.some((c) => /motor|pump|servo|relay|l298n/i.test(c.name) && c.category !== "addon");
   const hasExtPower = components.some((c) => /battery|power\s*bank|18650|supply|adapter/i.test(c.name)) ||
     (blueprint.diagramModules || []).some((m) => m.role === "power" && !/\busb\b/i.test(m.label || ""));
-  const hasCommonGnd = wiring.some((w) => /common\s*gnd|gnd/i.test(`${w.note || ""} ${w.fromPin || ""} ${w.toPin || ""}`));
+  const hasCommonGnd = wiring.some((w) => {
+    const mentionsGnd = /common\s*gnd|\bgnd\b/i.test(`${w.note || ""} ${w.fromPin || ""} ${w.toPin || ""}`);
+    if (!mentionsGnd) return false;
+    return !hasExtPower || isPowerRef(w.from) || isPowerRef(w.to) || /common\s*gnd/i.test(String(w.note || ""));
+  });
 
   if (hasHighLoad && !hasExtPower) {
     score -= 25;
@@ -183,6 +216,13 @@ export function analyzeCircuitSafety(blueprint) {
       detail: "Digital buttons/switches without pull-ups float randomly; INPUT_PULLUP eliminates ghost triggers.",
     });
   }
+
+  // 7. Honest verification disclaimer (never claim an automated check certifies hardware safety!)
+  issues.push({
+    level: "info",
+    title: "Manual Verification Required Before Power-On",
+    detail: "This automated check catches common pin/power mistakes only. Always verify component datasheets, polarity, and continuity before connecting power.",
+  });
 
   score = Math.max(0, Math.min(100, score));
   const grade = score >= 90 ? "A" : score >= 75 ? "B" : score >= 55 ? "C" : "D";

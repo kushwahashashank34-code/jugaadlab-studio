@@ -969,4 +969,82 @@ await test("PDF real circuit has spacious non-overlapping parts, clear numbered 
   assert.ok(pdf.includes("w.purpose"), "PDF Page 3 uses each wire's purpose");
 });
 
+await test("Hinglish intent detection & stripHiddenBlueprint keeps code on demand", async () => {
+  const { detectUserLanguage } = await import("../js/engine/ai-client.js");
+  assert.equal(detectUserLanguage("Smart dustbin banana hai"), "hinglish");
+  assert.equal(detectUserLanguage("How does ultrasonic sensor work?"), "hinglish");
+  assert.equal(detectUserLanguage("Hindi me samjhao"), "hindi");
+  assert.equal(detectUserLanguage("reply in English please"), "english");
+  assert.equal(detectUserLanguage("back to hinglish"), "hinglish");
+  const sample = "Here is the code:\n```cpp\n" + "int x = 1;\n".repeat(45) + "```\n```json\n{\"title\":\"Test\"}\n```";
+  const stripped = stripHiddenBlueprint(sample);
+  assert.ok(stripped.includes("int x = 1;"), "Requested code blocks must NOT be stripped");
+  assert.ok(!stripped.includes("{\"title\":\"Test\"}"), "Hidden blueprint JSON must be stripped");
+});
+
+await test("Validator catches custom MCU IDs, ESP32 input-only output & missing external GND", () => {
+  const badEsp = {
+    title: "Test ESP32 Rig",
+    mcu: "esp32",
+    logicVoltage: "3.3V",
+    diagramModules: [
+      { id: "esp32", label: "ESP32 DevKit", role: "mcu", pins: ["GPIO34", "GPIO18"] },
+      { id: "battery", label: "5V External Battery", role: "power", pins: ["5V", "GND"] },
+      { id: "relay", label: "Relay Module", role: "output", pins: ["IN", "VCC", "GND"] },
+    ],
+    components: [
+      { name: "ESP32 DevKit", qty: "1", voltage: "3.3V", currentMa: 160, category: "core" },
+      { name: "Relay Module", qty: "1", voltage: "5V", currentMa: 80, category: "core" },
+    ],
+    wiring: [
+      { from: "esp32", fromPin: "GPIO34", to: "relay", toPin: "IN", color: "blue", note: "relay signal" },
+      { from: "esp32", fromPin: "GPIO34", to: "led", toPin: "IN", color: "green", note: "duplicate pin" },
+    ],
+    code: "void setup(){} void loop(){}",
+  };
+  const r = analyzeCircuitSafety(badEsp);
+  assert.ok(r.issues.some((i) => /Pin Conflict on GPIO34/.test(i.title)), "Must detect duplicate pins even when id is 'esp32'");
+  assert.ok(r.issues.some((i) => /Input-Only Pin/.test(i.title)), "Must catch GPIO34 used as output");
+  assert.ok(r.issues.some((i) => /Missing Common GND/.test(i.title)), "Must catch missing external battery GND");
+  assert.ok(r.issues.some((i) => /Manual Verification Required/.test(i.title)), "Must include honest manual verification note");
+});
+
+await test("Markdown renders PARTCARD, FLOW, 2-col image grid, table thumbs & escapes XSS", () => {
+  const md = [
+    "PARTCARD: hcsr04 | Ultrasonic <script>alert(1)</script> | Measures distance safely.",
+    "FLOW: Hand Near -> Sensor Detects -> Servo Opens -> Auto Closes",
+    "![Before](image:sensor)",
+    "![After](image:smartdustbin)",
+    "| Component | Price |",
+    "| --- | --- |",
+    "| Arduino Uno | ₹350 |",
+  ].join("\n");
+  const html = renderMarkdown(md);
+  assert.ok(html.includes("md-part-card"), "PARTCARD renders card");
+  assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;") && !html.includes("<script>"), "PARTCARD escapes XSS");
+  assert.ok(html.includes("md-flow-box") && html.includes("md-flow-arrow"), "FLOW renders flowchart");
+  assert.ok(html.includes("md-img-grid"), "Consecutive images group into 2-column grid");
+  assert.ok(html.includes("md-mini-thumb"), "Component table adds real mini thumbnail");
+});
+
+await test("CORS hardening blocks rogue localhost origins when ALLOWED_ORIGINS is set in production", async () => {
+  const { buildCorsHeaders } = await import("../functions/api/health.js");
+  const req = new Request("https://jugaadlab.pages.dev/api/chat", {
+    headers: { Origin: "http://localhost:9999" },
+  });
+  const res = buildCorsHeaders(req, { ALLOWED_ORIGINS: "https://jugaadlab.pages.dev" });
+  assert.equal(res.allowed, false, "Production with ALLOWED_ORIGINS must block unrelated localhost");
+  const okReq = new Request("https://jugaadlab.pages.dev/api/chat", {
+    headers: { Origin: "https://jugaadlab.pages.dev" },
+  });
+  const okRes = buildCorsHeaders(okReq, { ALLOWED_ORIGINS: "https://jugaadlab.pages.dev" });
+  assert.equal(okRes.allowed, true, "Same-origin must remain allowed");
+});
+
+await test("Orthogonal schematic SVG creates numbered badges for every wire", () => {
+  const svg = buildSchematicSvg(BLUEPRINTS["smart-dustbin"]);
+  assert.ok(svg.includes("WIRES TOTAL"), "Shows total wire count");
+  assert.ok(/<circle[^>]*r="8\.2"/.test(svg), "Draws crisp numbered wire badges");
+});
+
 console.log(`\nALL ${passed} TESTS PASSED!`);
