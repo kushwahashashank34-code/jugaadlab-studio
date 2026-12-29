@@ -260,6 +260,11 @@ const CIRCUITS = {
 };
 
 function genericCircuit(b) {
+  const isEsp = b.family === "esp32";
+  const aPin = isEsp ? "34" : "A0";
+  const ledPin = isEsp ? "18" : "13";
+  const btnPin = isEsp ? "19" : "2";
+  const vccPin = isEsp ? "3V3" : "5V";
   const parts = [
     { type: b.type, id: b.id, left: 0, top: 0, attrs: {} },
     { type: "wokwi-potentiometer", id: "pot1", left: 250, top: -100, attrs: { value: "400" } },
@@ -268,13 +273,13 @@ function genericCircuit(b) {
     { type: "wokwi-pushbutton", id: "btn1", left: 250, top: 220, attrs: { color: "blue", label: "Trigger Button", bounce: "0" } },
   ];
   const connections = [
-    wire(`${b.id}:A0`, "pot1:SIG", "blue"),
-    wire(`${b.id}:${b.family === "esp32" ? "3V3" : "5V"}`, "pot1:VCC", "red"),
+    wire(`${b.id}:${aPin}`, "pot1:SIG", "blue"),
+    wire(`${b.id}:${vccPin}`, "pot1:VCC", "red"),
     wire(`${b.id}:${b.gnd[0]}`, "pot1:GND", "black"),
-    wire(`${b.id}:13`, "r1:1", "green"),
+    wire(`${b.id}:${ledPin}`, "r1:1", "green"),
     wire("r1:2", "led1:A", "green"),
     wire("led1:C", `${b.id}:${b.gnd[1]}`, "black"),
-    wire(`${b.id}:2`, "btn1:1.l", "amber"),
+    wire(`${b.id}:${btnPin}`, "btn1:1.l", "amber"),
     wire(`${b.id}:${b.gnd[2]}`, "btn1:2.l", "black"),
   ];
   return {
@@ -368,10 +373,13 @@ export function translateCompileError(stderr = "", stdout = "") {
  */
 export async function compileArduinoSketch(sketch, profile, fetchImpl = globalThis.fetch) {
   if (!profile) return { ok: false, tip: "Ye software-only project hai — circuit compile nahi hota." };
+  const ac = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ac ? setTimeout(() => ac.abort(), 45000) : null;
   try {
     const res = await fetchImpl(HEXI_BUILD_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      ...(ac ? { signal: ac.signal } : {}),
       body: JSON.stringify({ sketch: String(sketch || ""), board: profile.hexi }),
     });
     const data = await res.json().catch(() => ({}));
@@ -395,11 +403,16 @@ export async function compileArduinoSketch(sketch, profile, fetchImpl = globalTh
       ram: (stdout.match(/Global variables use ([\d,]+) bytes/) || [])[1] || "",
     };
   } catch (err) {
+    const timedOut = err?.name === "AbortError";
     return {
       ok: false,
-      tip: "Compiler se connection nahi hua (offline ya network block). ⚡ Offline Quick Check use karo ya baad me dobara ▶ dabao.",
+      tip: timedOut
+        ? "Compiler ne 45 second se zyada time liya (server busy). Thodi der baad ▶ dobara dabao ya ⚡ Offline Quick Check use karo."
+        : "Compiler se connection nahi hua (offline ya network block). ⚡ Offline Quick Check use karo ya baad me dobara ▶ dabao.",
       detail: String(err?.message || err),
     };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -462,11 +475,26 @@ export class WokwiEmbedClient extends EventTarget {
     }
   }
 
-  send(command, params) {
+  send(command, params, timeoutMs = 12000) {
     return new Promise((resolve, reject) => {
       const id = String(this.lastId++);
-      this.pending.set(id, [resolve, reject]);
-      this.port.postMessage({ type: "command", command, params, id });
+      const timer = setTimeout(() => {
+        if (this.pending.has(id)) {
+          this.pending.delete(id);
+          reject(new Error(`Simulator response timed out (${command})`));
+        }
+      }, timeoutMs);
+      this.pending.set(id, [
+        (val) => { clearTimeout(timer); resolve(val); },
+        (err) => { clearTimeout(timer); reject(err); },
+      ]);
+      try {
+        this.port.postMessage({ type: "command", command, params, id });
+      } catch (err) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(err);
+      }
     });
   }
 

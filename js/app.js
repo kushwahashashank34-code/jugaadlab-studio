@@ -853,6 +853,7 @@ function renderWokwiNotice(html) {
 
 function setupWokwiBridge() {
   window.addEventListener("message", (event) => {
+    if (event.origin && !/^https:\/\/([a-z0-9-]+\.)?wokwi\.com$/i.test(event.origin)) return;
     if (event.data?.type !== "init") return;
     const port = event.data?.port;
     if (!port || typeof port.postMessage !== "function") return;
@@ -897,7 +898,9 @@ async function pushToWokwi(built, compiled) {
     if (compiled.binary) await client.fileUploadBinary(profile.firmwareFile, compiled.firmware);
     else await client.fileUpload(profile.firmwareFile, compiled.firmware);
     try { await client.serialMonitorListen(); } catch {}
-    await client.simStart({ firmware: profile.firmwareFile, elf: profile.firmwareFile });
+    // Do NOT pass sketch.hex/sketch.bin as `elf` — Wokwi expects an ELF binary there,
+    // and passing HEX/BIN causes a simulator startup error!
+    await client.simStart({ firmware: profile.firmwareFile });
     updateWokwiStatus("✅ Asli Circuit Chal Raha Hai", "ok");
     const stamp = new Date().toLocaleTimeString();
     state.sim.logs.push(`[${stamp}] Asli Circuit: ${profile.label} · ${built.meta.partCount} parts · ${built.meta.wireCount} wires`);

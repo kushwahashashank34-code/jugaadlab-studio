@@ -1047,4 +1047,13 @@ await test("Orthogonal schematic SVG creates numbered badges for every wire", ()
   assert.ok(/<circle[^>]*r="8\.2"/.test(svg), "Draws crisp numbered wire badges");
 });
 
+await test("Real Circuit genericCircuit uses valid ESP32 pins instead of A0", () => {
+  const customEsp = { id: "ai_custom_esp", title: "Custom ESP32 Sensor", mcu: "esp32", components: [], wiring: [] };
+  const built = buildWokwiDiagram(customEsp);
+  assert.ok(built, "Should build ESP32 generic diagram");
+  const json = built.meta.diagramJson;
+  assert.ok(!json.includes("esp:A0"), "ESP32 DevKit has NO A0 pin — must use GPIO34!");
+  assert.ok(json.includes("esp:34") && json.includes("esp:3V3"), "Uses real ESP32 ADC pin 34 & 3V3");
+});
+
 console.log(`\nALL ${passed} TESTS PASSED!`);
