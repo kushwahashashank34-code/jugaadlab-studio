@@ -369,7 +369,7 @@ export function buildSchematicSvg(blueprint, highlightId = null) {
     </defs>
     <rect width="${width}" height="${height}" rx="12" fill="#f8fafc"/>
     <rect width="${width}" height="${height}" rx="12" fill="url(#jlGrid)" opacity="0.75"/>
-    <text x="20" y="28" font-size="13.5" font-weight="800" fill="#0f172a" font-family="system-ui, sans-serif">${escapeHtml(String(blueprint?.title || "Project Schematic").slice(0, 56))} — Zero-Overlap Wiring Guide</text>
+    <text x="20" y="28" font-size="13.5" font-weight="800" fill="#0f172a" font-family="system-ui, sans-serif">${escapeHtml(String(blueprint?.title || "Project Schematic").slice(0, 56))} — Real Wiring Schematic (Zero-Overlap)</text>
     <rect x="${width - 134}" y="12" width="114" height="22" rx="11" fill="#eff6ff" stroke="#2563eb" stroke-width="1"/>
     <text x="${width - 77}" y="26.5" font-size="10" font-weight="800" fill="#1d4ed8" text-anchor="middle" font-family="system-ui, sans-serif">${resolvedWires.length} WIRES TOTAL</text>
     ${nodesSvg}

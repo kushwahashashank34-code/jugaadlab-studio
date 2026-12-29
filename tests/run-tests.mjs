@@ -872,8 +872,10 @@ await test("Wokwi Embed protocol client sends commands and streams real serial d
   assert.equal(sent[0].command, "file:upload");
   assert.equal(sent[0].params.name, "diagram.json");
   client.simStart({ firmware: "sketch.hex", elf: "sketch.hex" });
+  handlers.msg({ data: { type: "response", id: "1", result: {} } });
   assert.equal(sent[1].command, "sim:start");
   assert.equal(sent[1].params.firmware, "sketch.hex");
+  client.close();
   assert.ok(WOKWI_EMBED_URL.startsWith("https://wokwi.com/"));
 });
 
