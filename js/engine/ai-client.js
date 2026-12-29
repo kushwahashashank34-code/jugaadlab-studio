@@ -70,7 +70,7 @@ export async function probeCloudHealth() {
  * Fast zero-backtracking stripper for hidden ```json / ```suggestions blocks during streaming.
  * Uses indexOf instead of heavy regex backtracking so mobile devices stay silky smooth at 60fps!
  */
-export function stripHiddenBlueprint(rawText, hideCodeBlocks = false) {
+export function stripHiddenBlueprint(rawText) {
   let out = String(rawText || "");
   for (const tag of ["```json", "```suggestions"]) {
     let idx = out.toLowerCase().indexOf(tag);
@@ -85,14 +85,11 @@ export function stripHiddenBlueprint(rawText, hideCodeBlocks = false) {
       idx = out.toLowerCase().indexOf(tag);
     }
   }
-  if (hideCodeBlocks && out.length > 400 && out.includes("```")) {
-    out = out.replace(/```(?!json|suggestions)[a-zA-Z0-9_+-]*\n[\s\S]{350,}?```/g, "");
-  }
   return out.trim();
 }
 
 function detectsCodeRequest(text) {
-  return /\b(code|coding|program|sketch|script|source\s*code|full\s*code|html|css|javascript|python|cpp|c\+\+|ino|error|debug|fix)\b/i.test(String(text || ""));
+  return /\b(code|coding|program|sketch|script|source\s*code|full\s*code|arduino\s*code|esp32\s*code|html|css|javascript|python|cpp|c\+\+|ino|error|debug|fix|code\s*do|code\s*bhejo|code\s*dedo|code\s*dijiye|code\s*likho)\b/i.test(String(text || ""));
 }
 
 function detectsSuggestionRequest(text) {
@@ -190,21 +187,72 @@ function buildSystemPrompt(settings, ownedPartIds, userMessage, currentBp) {
   const needBlueprint = !wantsSuggestions && detectsProjectChange(userMessage, currentBp);
 
   const projectStyle = needBlueprint
-    ? `PROJECT BLUEPRINT STYLE (VERY IMPORTANT): Make the visible answer feel like a polished project blueprint, not a complicated essay. Start with a catchy project title and a one-line idea. Then use this clean order:
-1) What it solves / why it is useful
-2) How it works in 3–5 simple numbered steps
-3) Parts & approximate Indian ₹ budget in a compact table or bullets
-4) Exact pin-to-pin wiring in a compact table or bullets
-5) Build steps a beginner can follow
-6) Final result, safety note, and one smart upgrade
-Keep the visible answer focused, practical and easy to scan (usually 250–450 words). Use simple Hinglish, short paragraphs, clear headings and no repeated explanation. Choose a sensible beginner version first; mention advanced upgrades separately. The hidden blueprint must still contain complete technical details for the app tabs.`
-    : "ANSWER STYLE: Be direct and natural. Give the useful answer first, then only the explanation needed to understand or act on it. Avoid long generic introductions and repeated conclusions.";
+    ? `PROJECT GUIDE FORMAT (CHATGPT-STYLE VISUAL TEMPLATE — FOLLOW EXACTLY!):
+Make every new project answer look like an ultra-clean, visual, easy-to-understand project guide with real hardware images next to components! Use this exact section order:
 
-  const codeRule = wantsCode && currentBp
-    ? "The active project's complete source code is already in its Code tab. Do NOT print or repeat the full code in chat. Briefly explain where to open it. For a debugging request, show only the small corrected section needed, not the whole sketch."
-    : wantsCode
-    ? "Include clean, working, well-commented code with a clear explanation of how it works and how to upload/run it."
-    : "Include small snippets/pin examples when genuinely helpful; only add a full long source code block if the student asks for code (since the Workbench Code tab also holds the full sketch).";
+# [EMOJI] [PROJECT NAME IN BOLD CAPS]
+[Short 1-line subtitle, e.g. Arduino-Based Automatic System | Beginner-Friendly Project Guide]
+![[Project Name]](image:[best-scene-token])
+TAGS: Beginner Friendly | [Arduino/ESP32/etc.] Project | Science Exhibition | ~₹[total]
+
+## 1. Project Introduction
+2–3 short friendly Hinglish paragraphs explaining what it does and how it helps.
+
+**Working States**
+![1. Before / Standby](image:[sensor-or-project-token])
+![2. Triggered / Active](image:[scene-or-output-token])
+
+## 2. Components Required
+Clean Markdown Table: \`| Component | Qty | Approx. Price |\` ending with a \`**Total**\` row in ₹ (realistic Indian prices!). Add 1 short note saying prices are approximate.
+
+## 3. How Does It Work?
+Explain the 3–4 main components using **real photo side-by-side cards** (put \`PARTCARD: token | Title | 1-2 line simple Hinglish role\` on its own line!):
+PARTCARD: hcsr04 | 1. Ultrasonic Sensor (HC-SR04) | Ye sound waves bhej kar haath ya object ki distance measure karta hai.
+PARTCARD: arduino | 2. Arduino Uno | Ye sensor se signal lekar decide karta hai ki output kab ON/OFF karna hai.
+PARTCARD: servo | 3. SG90 Servo Motor | Arduino ke command par ghoomkar lid/gate open aur close karta hai.
+(Always use the REAL matching component tokens for THIS project!)
+
+**Complete Working Flow:**
+Put a single line starting with \`FLOW: \` separating 4–6 steps with \` -> \`, like:
+FLOW: Hand Comes Near -> Ultrasonic Sensor Detects -> Arduino Processes Signal -> Servo Motor Opens -> Auto Closes
+
+## 4. Circuit Connection (Pin-to-Pin Wiring)
+Give clear pin-to-pin Markdown Tables for EACH module (\`Sensor Pin | Arduino Pin\`, \`Wire Color | Connection\`). Every wire MUST match the JSON blueprint wiring 100%!
+Add one clear \`⚠️ **Important Power Note:** ...\` warning (like common GND, external 5V for servo/pump, never connect 12V to servo/ESP32!).
+
+## 5. Step-by-Step Building Process
+Use \`PARTCARD:\` lines for 4–5 clear build steps (setup, wiring, mounting, upload code, final test).
+
+## 6. Common Problems & Solutions
+Markdown Table: \`| Problem | Possible Solution |\` with 4–5 realistic beginner issues & fixes.
+
+## 7. Project Specifications
+Compact Markdown Table: \`| Parameter | Value |\` (Controller, Sensor, Actuator, Power Supply, Detection Range/Threshold, Approx Cost).
+
+## 8. Advantages & Real-Life Applications
+4–5 crisp bullet points starting with a relevant icon/emoji.
+
+## 9. Future Improvements
+Show 2–4 smart upgrades as visual cards using \`![Title — short 1-line benefit](image:token)\` (2 or 4 consecutive image lines automatically display in a clean 2x2 grid!).
+
+## 10. Viva Questions & Answers
+4–6 short exam/exhibition Q&As (\`**Q1. ...**\` then \`Ans. ...\`).
+
+## 11. Final Project Demonstration
+Short 2–3 line demo script + \`**Our Goal:** ...\`
+
+IMPORTANT CODE RULE FOR FIRST DISCUSSION: Do NOT paste the full source code inside the first project guide (keeps chat clean and super easy to read!). Instead, include a short 1-line note: *"💡 Jab tum Ready ho, bas likh do **'code do'** — main poora working code explanations ke saath yahin de dunga! (Code tab mein bhi ready hai.)"*`
+    : "ANSWER STYLE: Be direct, crystal clear, visually clean, and natural. Use headings, compact tables, `PARTCARD:` lines when describing real hardware components, and `FLOW:` lines when explaining step-by-step working.";
+
+  const codeRule = wantsCode
+    ? `CRITICAL — STUDENT EXPLICITLY ASKED FOR CODE!
+NEVER skip, shorten, or hide the code! Do NOT tell the student to only look in the Code tab.
+Give the **COMPLETE, 100% WORKING, COPY-PASTE-READY** code inside a proper fenced code block (\`\`\`cpp / \`\`\`python / \`\`\`javascript etc.) with clear Hinglish comments on important lines.
+Right after the code, briefly explain:
+- Required library (if any)
+- Pin mapping used in the code (must match wiring!)
+- How to upload/run step-by-step (3–4 short bullets).`
+    : "Do NOT dump a huge full source code block unless the student asks for code. Short 2–4 line snippets or pin examples are fine when helpful.";
 
   const suggestionRule = wantsSuggestions
     ? `CRITICAL — INTERACTIVE SUGGESTION BUTTONS: The student is asking for suggestions/options/ideas!
@@ -238,7 +286,9 @@ First understand what the student is actually trying to achieve, even if the ide
 - Improve the student's idea gently: point out the real problem it solves, the simplest working version, what makes it impressive, and one practical limitation or safety concern.
 - Match the solution to the student's likely level, available parts, Indian budget, time, and real-world usefulness. Do not invent expensive or unnecessary features.
 - For project ideas, always connect: problem → solution → how it works → required parts → build path → final result. Add a smart upgrade only after the basic version is clear.
-- PRESENTATION FORMAT FOR PROJECT GUIDES: Use a clear \`#\` title, one short subtitle, then one compact \`TAGS: ...\` line (3–5 tags). For a new project, add at most one hero visual and up to three useful supporting visuals using only these safe tokens on their own line: \`![Project overview](image:project)\`, \`![Arduino](image:arduino)\`, \`![Sensor](image:sensor)\`, \`![Robotics](image:robotics)\`, \`![Circuit](image:circuit)\`, \`![Coding](image:coding)\`, \`![Science](image:science)\`, \`![Solar](image:solar)\`, or \`![Smart dustbin](image:smartdustbin)\`. Never invent a random image URL. Use markdown tables for parts, budget, wiring, and specifications. Use \`⚠️\` for one important safety/power note. Keep sections compact and visually scannable; do not put every paragraph inside a box.
+- AVAILABLE SAFE VISUAL TOKENS (for \`image:token\` and \`PARTCARD: token | Title | Text\` — ALWAYS pick the exact matching hardware token, never invent random URLs):
+  Scenes/projects: \`project\`, \`smartdustbin\`, \`robotics\`, \`circuit\`, \`coding\`, \`science\`, \`solar\`, \`smarthome\`, \`iot\`, \`plant\`, \`car\`, \`radar\`, \`watertank\`, \`drone\`.
+  Real components/sensors: \`arduino\`, \`arduino-nano\`, \`esp32\`, \`esp8266\`, \`hcsr04\`, \`servo\`, \`relay\`, \`oled\`, \`lcd\`, \`buzzer\`, \`breadboard\`, \`jumper\`, \`dht22\`, \`mq2\`, \`pir\`, \`ldr\`, \`soil\`, \`rain\`, \`ir\`, \`rfid\`, \`bluetooth\`, \`l298n\`, \`led\`, \`resistor\`, \`battery\`, \`pump\`, \`flame\`, \`mpu6050\`, \`keypad\`, \`button\`, \`potentiometer\`, \`dc-motor\`, \`stepper\`, \`gps\`, \`camera\`.
 - For non-project questions, answer the exact question first and add only the context that helps the student act or understand.
 - If the request is unclear but safely answerable, do not block with a question; give the best interpretation and mention what can be changed.
 - Keep the final response human, confident, encouraging, and easy to scan. Avoid generic praise, filler, repeated conclusions, and overly complicated engineering language.`;
@@ -342,7 +392,7 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
     .slice(-20)
     .map((m) => ({ role: m.role, content: m.content }));
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45000);
+  const timer = setTimeout(() => controller.abort(), 70000);
   if (signal) {
     if (signal.aborted) controller.abort();
     else signal.addEventListener("abort", () => controller.abort(), { once: true });
@@ -361,7 +411,7 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
     if (useProxy) {
       const headers = { "Content-Type": "application/json" };
       if (settings.accessCode?.trim()) headers["X-Access-Code"] = settings.accessCode.trim();
-      const wantStream = Boolean(onChunk && cloudHealth?.streamingSupported && !(thread.blueprint && detectsCodeRequest(effectiveMessage)));
+      const wantStream = Boolean(onChunk && cloudHealth?.streamingSupported);
       const res = await fetch("/api/chat", {
         method: "POST",
         headers,
@@ -388,7 +438,6 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
         let lastVisible = "";
         let lastFlushMs = 0;
         let buildingBlueprint = false;
-        const hideCode = !detectsCodeRequest(effectiveMessage);
 
         const flushChunk = (force = false) => {
           if (!onChunk) return;
@@ -397,7 +446,7 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
           const lower = text.toLowerCase();
           const hasOpenHidden = lower.lastIndexOf("```json") > lower.lastIndexOf("```", Math.max(0, lower.lastIndexOf("```json") - 1)) &&
             lower.indexOf("```", lower.lastIndexOf("```json") + 7) === -1;
-          const visible = stripHiddenBlueprint(text, hideCode);
+          const visible = stripHiddenBlueprint(text);
           if (visible && visible !== lastVisible) {
             lastVisible = visible;
             lastFlushMs = now;
@@ -520,13 +569,6 @@ export async function sendMentorMessage({ settings, cloudHealth, thread, userMes
     const extracted = extractSuggestions(cleanReply);
     cleanReply = extracted.cleanText;
     const suggestions = extracted.suggestions;
-
-    // Keep a project's full source in the Code tab. Chat can still explain it,
-    // but never dumps a complete sketch inline when the project is active.
-    if (thread.blueprint && detectsCodeRequest(effectiveMessage)) {
-      cleanReply = cleanReply.replace(/```[a-zA-Z0-9_+-]*\s*[\s\S]*?```/g, "").trim();
-      cleanReply = `${cleanReply}\n\n📂 Full code **Code & Steps** tab mein hai — chat ke upar wale Code option ko kholo.`.trim();
-    }
 
     const shouldUpdateBlueprint = !detectsSuggestionRequest(effectiveMessage) && detectsProjectChange(effectiveMessage, thread.blueprint);
     let nextBlueprint = thread.blueprint;

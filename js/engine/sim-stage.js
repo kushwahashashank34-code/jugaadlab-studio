@@ -243,8 +243,8 @@ function drawDaylightBackdrop(ctx, w, h, nightMode = false) {
   return floorY;
 }
 
-/** Friendly illustrated walking student character (white shirt, backpack, navy pants, sneakers!) */
-function drawStudent(ctx, x, footY, walkPhase = 0, armRaise = 0, holdingItem = null) {
+/** Friendly illustrated walking student character (supports facing left/right cleanly!) */
+function drawStudent(ctx, x, footY, walkPhase = 0, armRaise = 0, holdingItem = null, facing = 1) {
   const bob = Math.abs(Math.sin(walkPhase)) * 3;
   const swing = Math.sin(walkPhase) * 10;
 
@@ -256,6 +256,7 @@ function drawStudent(ctx, x, footY, walkPhase = 0, armRaise = 0, holdingItem = n
 
   ctx.save();
   ctx.translate(x, footY - bob);
+  if (facing < 0) ctx.scale(-1, 1);
 
   // Backpack (behind back)
   rrect(ctx, -23, -82, 16, 34, 6);
@@ -409,69 +410,89 @@ function drawDustbinScene(ctx, w, h, st, norm, active) {
   let hold = "trash";
   let wantOpen = st.lidManual ? st.lidTargetOpen : active;
   let walk = 0;
+  let facing = 1;
+  let stepIdx = 0;
+  let trashPos = null;
 
   if (st.autoDemo) {
     const p = st.demoPhase;
-    if (p < 0.30) {
-      const k = p / 0.30;
-      st.personX = 0.16 + k * 0.25;
-      walk = st.t * 4.5;
-      badgeText = "Motion Detected!";
-      badgeBg = "#2563eb";
-      sideText = "Person Detected";
-      sideBg = "#ef4444";
-      wantOpen = k > 0.65;
-    } else if (p < 0.56) {
+    if (p < 0.28) {
+      const k = p / 0.28;
+      st.personX = 0.14 + k * 0.27;
+      walk = st.t * 4.8;
+      facing = 1;
+      stepIdx = k > 0.55 ? 1 : 0;
+      badgeText = k > 0.55 ? "Hand / Motion Detected!" : "Person Approaching…";
+      badgeBg = k > 0.55 ? "#2563eb" : "#475569";
+      sideText = k > 0.55 ? "TRIG→ECHO Active" : "Scanning…";
+      sideBg = k > 0.55 ? "#2563eb" : "#64748b";
+      wantOpen = k > 0.72;
+    } else if (p < 0.58) {
       st.personX = 0.41;
-      armRaise = Math.min(1, (p - 0.30) / 0.12);
+      facing = 1;
+      armRaise = Math.min(1, (p - 0.28) / 0.11);
       wantOpen = true;
-      badgeText = "Dustbin Opened!";
+      stepIdx = 2;
+      badgeText = "Servo D9 → 90° Lid Open!";
       badgeBg = "#16a34a";
       sideText = "Dropping Trash ✓";
       sideBg = "#059669";
-      const k = (p - 0.38) / 0.18;
-      if (k > 0) {
+      const k = (p - 0.36) / 0.22;
+      if (k > 0 && k < 1) {
         hold = null;
-        st.trashDropY = binTop - 26 + k * 66;
-        if (k > 0.92 && st.binFill < 0.85) st.binFill += 0.004;
+        const startX = st.personX * w + 46;
+        const startY = floorY - 78;
+        const endX = binX - 4;
+        const endY = binTop + 26;
+        trashPos = {
+          x: startX + (endX - startX) * k,
+          y: startY + (endY - startY) * k - Math.sin(k * Math.PI) * 38,
+        };
+        if (k > 0.88 && st.binFill < 0.88) st.binFill += 0.005;
+      } else if (k >= 1) {
+        hold = null;
       }
-    } else if (p < 0.80) {
-      const k = (p - 0.56) / 0.24;
-      st.personX = 0.41 - k * 0.22;
-      walk = st.t * 4.5;
+    } else if (p < 0.82) {
+      const k = (p - 0.58) / 0.24;
+      st.personX = 0.41 - k * 0.25;
+      walk = st.t * 4.8;
+      facing = -1;
       hold = null;
-      wantOpen = k < 0.3;
-      st.trashDropY = -1;
-      badgeText = "Thank You!";
-      badgeBg = "#2563eb";
-      sideText = "Keep City Clean";
+      wantOpen = k < 0.22;
+      stepIdx = 3;
+      badgeText = k < 0.22 ? "Waiting 3s Timer…" : "Lid Closing Safely";
+      badgeBg = "#0f766e";
+      sideText = "Keep Clean ✓";
       sideBg = "#16a34a";
     } else {
-      st.personX = 0.19;
+      st.personX = 0.16;
+      facing = 1;
       hold = null;
       wantOpen = false;
-      st.trashDropY = -1;
-      badgeText = "Auto-Closed Safely";
-      badgeBg = "#0f766e";
-      sideText = "Waiting…";
+      stepIdx = 0;
+      badgeText = "Auto-Closed · Ready";
+      badgeBg = "#334155";
+      sideText = "Standby (0°)";
       sideBg = "#475569";
     }
   } else {
     st.personX = 0.42 - norm * 0.24;
+    facing = 1;
     armRaise = wantOpen ? 0.9 : 0.1;
+    stepIdx = wantOpen ? 2 : 0;
     badgeText = wantOpen ? "Dustbin Opened!" : "Ready — Move Closer";
     badgeBg = wantOpen ? "#16a34a" : "#2563eb";
-    sideText = wantOpen ? "Servo 100° OPEN" : "Servo CLOSED";
+    sideText = wantOpen ? "Servo 90° OPEN" : "Servo 0° CLOSED";
     sideBg = wantOpen ? "#059669" : "#475569";
   }
 
-  st.lidAngle += ((wantOpen ? -1.25 : 0) - st.lidAngle) * 0.16;
+  st.lidAngle += ((wantOpen ? -1.25 : 0) - st.lidAngle) * 0.15;
 
-  // Walking student character
+  // Walking student character (turns around properly when walking away!)
   const px = Math.max(66, st.personX * w);
-  drawStudent(ctx, px, floorY, walk, armRaise, hold);
+  drawStudent(ctx, px, floorY, walk, armRaise, hold, facing);
 
-  // Ultrasonic blue waves
+  // Ultrasonic blue TX/RX echo waves
   const sx = binX - binW / 2;
   const sy = binTop + 20;
   for (let i = 0; i < 3; i++) {
@@ -479,16 +500,16 @@ function drawDustbinScene(ctx, w, h, st, norm, active) {
     ctx.beginPath();
     ctx.arc(sx, sy, r, Math.PI * 0.78, Math.PI * 1.22);
     ctx.strokeStyle = wantOpen ? "#16a34a" : "#2563eb";
-    ctx.globalAlpha = Math.max(0.2, 1 - r / 68);
+    ctx.globalAlpha = Math.max(0.22, 1 - r / 68);
     ctx.lineWidth = 3;
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
 
-  // Dropped paper trash
-  if (st.trashDropY > 0) {
-    ctx.beginPath(); ctx.arc(binX - 8, st.trashDropY, 7, 0, Math.PI * 2);
-    ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.strokeStyle = "#475569"; ctx.lineWidth = 1.4; ctx.stroke();
+  // Smooth parabolic dropped paper trash
+  if (trashPos) {
+    ctx.beginPath(); ctx.arc(trashPos.x, trashPos.y, 7.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.strokeStyle = "#334155"; ctx.lineWidth = 1.5; ctx.stroke();
   }
 
   // Green recycling dustbin body
@@ -537,12 +558,25 @@ function drawDustbinScene(ctx, w, h, st, norm, active) {
     ctx.stroke();
   }
 
-  // Top-left & side callout pills!
+  // Top-left, side callout pills & live step indicator!
   drawBadgePill(ctx, 12, 12, badgeText, badgeBg, "#ffffff", "#ffffff");
   drawBadgePill(ctx, Math.max(w - 148, binX - 18), 96, sideText, sideBg, "#ffffff", "#ffffff");
+  const distCm = Math.max(4, Math.round((binX - binW / 2 - px) * 0.28));
+  const steps = ["1.Scan", "2.Detect", "3.Open", "4.Close"];
+  steps.forEach((lbl, i) => {
+    const sxp = w - 216 + i * 52;
+    rrect(ctx, sxp, h - 30, 48, 20, 10);
+    ctx.fillStyle = i === stepIdx ? "#16a34a" : "rgba(15,23,42,0.12)";
+    ctx.fill();
+    ctx.fillStyle = i === stepIdx ? "#ffffff" : "#475569";
+    ctx.font = "700 9px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(lbl, sxp + 24, h - 16.5);
+  });
+  ctx.textAlign = "left";
   ctx.fillStyle = "#334155";
   ctx.font = "700 10.5px system-ui, sans-serif";
-  ctx.fillText(`Bin Fill: ${Math.round(st.binFill * 100)}% · Touchless Ultrasonic + Servo`, 12, h - 14);
+  ctx.fillText(`Dist: ${distCm}cm · Fill: ${Math.round(st.binFill * 100)}% · D9: ${wantOpen ? "90°" : "0°"}`, 12, h - 16);
 }
 
 /** 2. BRIGHT ILLUSTRATED VOICE / CLAP-ACTIVATED LAMP (Screenshot 1 project!) */
@@ -614,53 +648,110 @@ function drawVoiceLampScene(ctx, w, h, st, norm, active, isHome = false) {
   ctx.fillText(lampOn ? "Relay triggered by sound — Lamp glowing bright!" : "Say something or tap 'Clap / Speak!' to turn lamp ON", 12, h - 14);
 }
 
-/** UNIVERSAL ILLUSTRATED STORYBOARD (Student + Sensor Waves + Smart Project Box for ANY idea!) */
+/** HIGH-LEVEL UNIVERSAL HARDWARE SIMULATION (Input Sensor -> Wire Pulse -> MCU Board -> Active Output!) */
 function drawUniversalScene(ctx, w, h, st, norm, active, sensorVal, sim, bp) {
   const floorY = drawDaylightBackdrop(ctx, w, h, false);
   const spec = bp?.simSpec || {};
-  const deviceName = spec.deviceLabel || String(bp?.title || "Smart Project").slice(0, 20);
+  const deviceName = spec.deviceLabel || String(bp?.title || "Smart Project").slice(0, 22);
   const sensorName = spec.sensorName || sim?.sensorLabel || "Sensor";
   const outputName = spec.outputName || sim?.outputs?.relayLabel || sim?.outputs?.buzzerLabel || sim?.outputs?.ledLabel || "Output";
+  const isEsp = /esp/i.test(String(bp?.mcu || ""));
 
-  const k = st.autoDemo ? (Math.sin(st.t * 0.9 - Math.PI / 2) + 1) / 2 : norm;
-  const on = k > 0.52 || active;
-  const px = Math.max(66, (0.16 + k * 0.25) * w);
-  drawStudent(ctx, px, floorY, st.autoDemo ? st.t * 4.2 : 0, on ? 0.9 : 0.15, null);
+  const k = st.autoDemo ? (Math.sin(st.t * 0.85 - Math.PI / 2) + 1) / 2 : norm;
+  const on = k > 0.5 || active;
 
-  // Sensor wave
-  const devX = w * 0.69;
-  for (let i = 0; i < 3; i++) {
-    const r = ((st.t * 30 + i * 20) % 68) + 8;
-    ctx.beginPath(); ctx.arc(devX - 58, floorY - 68, r, Math.PI * 0.78, Math.PI * 1.22);
-    ctx.strokeStyle = on ? "#16a34a" : "#2563eb";
-    ctx.globalAlpha = Math.max(0.2, 1 - r / 76);
-    ctx.lineWidth = 3; ctx.stroke();
+  // Stage positions: Input (left) -> MCU (center) -> Output (right)
+  const inX = w * 0.17, mcuX = w * 0.5, outX = w * 0.83;
+  const midY = floorY - 76;
+
+  // Animated wire connections with moving signal data pulses!
+  const drawSignalWire = (x1, x2, y, col, isOn) => {
+    ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 4.5; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
+    ctx.strokeStyle = col; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
+    if (isOn) {
+      const p = (st.t * 0.9) % 1;
+      const px = x1 + (x2 - x1) * p;
+      ctx.beginPath(); ctx.arc(px, y, 5.2, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff"; ctx.fill();
+      ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.stroke();
+    }
+  };
+  drawSignalWire(inX + 42, mcuX - 54, midY - 8, "#2563eb", true);
+  drawSignalWire(inX + 42, mcuX - 54, midY + 12, "#dc2626", false);
+  drawSignalWire(mcuX + 54, outX - 42, midY - 8, on ? "#16a34a" : "#64748b", on);
+  drawSignalWire(mcuX + 54, outX - 42, midY + 12, "#1e293b", false);
+
+  // 1) Sensor Node (Left)
+  rrect(ctx, inX - 42, midY - 40, 84, 82, 12);
+  ctx.fillStyle = "#eff6ff"; ctx.fill();
+  ctx.strokeStyle = "#2563eb"; ctx.lineWidth = 2.2; ctx.stroke();
+  ctx.fillStyle = "#2563eb"; ctx.font = "800 8.5px system-ui, sans-serif"; ctx.textAlign = "center";
+  ctx.fillText("INPUT SENSOR", inX, midY - 24);
+  ctx.fillStyle = "#0f172a"; ctx.font = "800 13px ui-monospace,monospace";
+  ctx.fillText(`${Math.round(sensorVal)}${sim?.unit || ""}`, inX, midY + 2);
+  // Sensor bar
+  rrect(ctx, inX - 30, midY + 16, 60, 8, 4); ctx.fillStyle = "#dbeafe"; ctx.fill();
+  rrect(ctx, inX - 30, midY + 16, Math.max(6, 60 * k), 8, 4); ctx.fillStyle = on ? "#16a34a" : "#2563eb"; ctx.fill();
+  ctx.fillStyle = "#475569"; ctx.font = "700 8.5px system-ui, sans-serif";
+  ctx.fillText(sensorName.slice(0, 14), inX, midY + 36);
+
+  // 2) Controller Board (Center — Arduino / ESP32 PCB!)
+  rrect(ctx, mcuX - 54, midY - 48, 108, 98, 12);
+  ctx.fillStyle = isEsp ? "#1e293b" : "#0f766e"; ctx.fill();
+  ctx.strokeStyle = isEsp ? "#475569" : "#0d9488"; ctx.lineWidth = 2.4; ctx.stroke();
+  // USB connector
+  rrect(ctx, mcuX - 18, midY - 56, 36, 12, 3); ctx.fillStyle = "#94a3b8"; ctx.fill();
+  // IC chip
+  rrect(ctx, mcuX - 24, midY - 12, 48, 30, 4); ctx.fillStyle = "#0f172a"; ctx.fill();
+  ctx.fillStyle = "#99f6e4"; ctx.font = "800 9.5px system-ui, sans-serif";
+  ctx.fillText(isEsp ? "ESP32 BRAIN" : "ARDUINO UNO", mcuX, midY - 22);
+  ctx.fillStyle = on ? "#4ade80" : "#cbd5e1"; ctx.font = "700 8.5px ui-monospace,monospace";
+  ctx.fillText(on ? "LOGIC: HIGH" : "LOGIC: LOW", mcuX, midY + 6);
+  // Blinking PWR / TX LEDs
+  ctx.beginPath(); ctx.arc(mcuX - 30, midY + 34, 4, 0, Math.PI * 2); ctx.fillStyle = "#22c55e"; ctx.fill();
+  ctx.beginPath(); ctx.arc(mcuX - 14, midY + 34, 4, 0, Math.PI * 2); ctx.fillStyle = (Math.sin(st.t * 8) > 0 && on) ? "#facc15" : "#475569"; ctx.fill();
+  ctx.fillStyle = "#e2e8f0"; ctx.font = "600 7.5px ui-monospace,monospace";
+  ctx.fillText("PWR  TX", mcuX - 22, midY + 46);
+
+  // 3) Output Actuator (Right — glows/pulses when ON!)
+  if (on) {
+    const glow = ctx.createRadialGradient(outX, midY - 4, 8, outX, midY - 4, 58);
+    glow.addColorStop(0, "rgba(34,197,94,0.42)");
+    glow.addColorStop(1, "rgba(34,197,94,0)");
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(outX, midY - 4, 58, 0, Math.PI * 2); ctx.fill();
   }
-  ctx.globalAlpha = 1;
-
-  // Smart project enclosure
-  rrect(ctx, devX - 58, floorY - 106, 128, 104, 14);
-  ctx.fillStyle = "#ffffff"; ctx.fill();
-  ctx.strokeStyle = on ? "#16a34a" : "#2563eb"; ctx.lineWidth = 3; ctx.stroke();
-  rrect(ctx, devX - 58, floorY - 106, 128, 24, 12);
-  ctx.fillStyle = on ? "#16a34a" : "#2563eb"; ctx.fill();
-  ctx.fillStyle = "#ffffff"; ctx.font = "800 9.5px system-ui, sans-serif"; ctx.textAlign = "center";
-  ctx.fillText(deviceName.slice(0, 17), devX + 6, floorY - 90);
-  ctx.fillStyle = "#0f172a"; ctx.font = "700 9.5px ui-monospace,monospace";
-  ctx.fillText(sensorName.slice(0, 16), devX + 6, floorY - 60);
-  ctx.fillStyle = on ? "#059669" : "#64748b";
-  ctx.fillText(on ? `${outputName.slice(0, 12)} ON` : "MONITORING", devX + 6, floorY - 40);
-  // Progress bar
-  rrect(ctx, devX - 42, floorY - 26, 96, 10, 5);
-  ctx.fillStyle = "#e2e8f0"; ctx.fill();
-  rrect(ctx, devX - 40, floorY - 24, Math.max(8, 92 * k), 6, 3);
-  ctx.fillStyle = on ? "#16a34a" : "#2563eb"; ctx.fill();
+  rrect(ctx, outX - 42, midY - 40, 84, 82, 12);
+  ctx.fillStyle = on ? "#ecfdf5" : "#f8fafc"; ctx.fill();
+  ctx.strokeStyle = on ? "#16a34a" : "#94a3b8"; ctx.lineWidth = 2.4; ctx.stroke();
+  ctx.fillStyle = on ? "#15803d" : "#64748b"; ctx.font = "800 8.5px system-ui, sans-serif";
+  ctx.fillText("OUTPUT ACTION", outX, midY - 24);
+  ctx.beginPath(); ctx.arc(outX, midY + 1, 15, 0, Math.PI * 2);
+  ctx.fillStyle = on ? "#22c55e" : "#cbd5e1"; ctx.fill();
+  ctx.fillStyle = on ? "#ffffff" : "#475569"; ctx.font = "900 9px system-ui, sans-serif";
+  ctx.fillText(on ? "ON" : "OFF", outX, midY + 4.5);
+  ctx.fillStyle = "#334155"; ctx.font = "700 8.5px system-ui, sans-serif";
+  ctx.fillText(outputName.slice(0, 14), outX, midY + 34);
   ctx.textAlign = "left";
 
-  drawBadgePill(ctx, 12, 12, on ? `${outputName.slice(0, 16)} Active!` : "Sensor Monitoring…", on ? "#16a34a" : "#2563eb", "#ffffff", "#ffffff");
+  drawBadgePill(ctx, 12, 12, `${deviceName}: ${on ? "ACTIVE!" : "MONITORING"}`, on ? "#16a34a" : "#2563eb", "#ffffff", "#ffffff");
+  const steps = ["1.Sense", "2.Signal", "3.Decide", "4.Act"];
+  const activeStep = on ? 3 : 1;
+  steps.forEach((lbl, i) => {
+    const sxp = w - 216 + i * 52;
+    rrect(ctx, sxp, h - 30, 48, 20, 10);
+    ctx.fillStyle = i <= activeStep ? "#2563eb" : "rgba(15,23,42,0.12)";
+    ctx.fill();
+    ctx.fillStyle = i <= activeStep ? "#ffffff" : "#475569";
+    ctx.font = "700 9px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(lbl, sxp + 24, h - 16.5);
+  });
+  ctx.textAlign = "left";
   ctx.fillStyle = "#334155";
   ctx.font = "700 10.5px system-ui, sans-serif";
-  ctx.fillText(on ? (spec.activeText || `${sensorName} triggered → ${outputName} ON!`).slice(0, 58) : `Waiting for trigger… (${sensorVal}${sim?.unit || ""})`, 12, h - 14);
+  ctx.fillText(on ? (spec.activeText || `${sensorName} triggered → ${outputName} ON!`).slice(0, 38) : `Threshold: ${sim?.threshold ?? 50}${sim?.unit || ""}`, 12, h - 16);
 }
 
 function drawCarScene(ctx, w, h, st, norm, active, secondaryOk, sensorVal, sim) {

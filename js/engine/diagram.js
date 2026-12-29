@@ -207,45 +207,64 @@ export function buildSchematicSvg(blueprint, highlightId = null) {
     return { x: rect.x + 34 + ((idx + 0.5) / total) * (rect.w - 68), y: rect.y + rect.h };
   };
 
+  // Assign separate vertical routing lanes on left/right of MCU so wires NEVER stack or overlap!
+  const leftGapWires = resolvedWires.filter((w) => getSide(w._a, w._b) !== "top" && getSide(w._b, w._a) !== "top" && Math.min(w._a.x, w._b.x) < mcu.x);
+  const rightGapWires = resolvedWires.filter((w) => getSide(w._a, w._b) !== "top" && getSide(w._b, w._a) !== "top" && Math.min(w._a.x, w._b.x) >= mcu.x);
+  const powerGapWires = resolvedWires.filter((w) => getSide(w._a, w._b) === "top" || getSide(w._b, w._a) === "top");
+
   const wirePaths = resolvedWires
     .map((w, idx) => {
       const a = w._a;
       const b = w._b;
-      const color = WIRE_COLORS[w.color] || (/gnd|black/i.test(`${w.fromPin} ${w.toPin}`) ? "#334155" : /vcc|5v|3\.3v|red/i.test(`${w.fromPin} ${w.toPin}`) ? "#ef4444" : "#2563eb");
+      const pinBlob = `${w.fromPin || ""} ${w.toPin || ""}`.toLowerCase();
+      const color = WIRE_COLORS[w.color] || (/gnd|ground|black/.test(pinBlob) ? "#1e293b" : /vcc|5v|3\.3v|3v3|vin|power|red/.test(pinBlob) ? "#dc2626" : "#2563eb");
       const isHighlighted = !highlightId || a.id === highlightId || b.id === highlightId;
-      const opacity = isHighlighted ? 1 : 0.18;
-      const strokeW = highlightId && (a.id === highlightId || b.id === highlightId) ? 3.5 : 2.6;
+      const opacity = isHighlighted ? 1 : 0.16;
+      const strokeW = highlightId && (a.id === highlightId || b.id === highlightId) ? 3.5 : 2.5;
 
       const sideA = getSide(a, b);
       const sideB = getSide(b, a);
       const p1 = nextPadPos(a, sideA);
       const p2 = nextPadPos(b, sideB);
 
-      let cx1, cy1, cx2, cy2;
+      let d, lx, ly;
+      const wireNum = idx + 1;
       if (sideA === "top" || sideB === "top") {
-        cx1 = p1.x; cy1 = (p1.y + p2.y) / 2;
-        cx2 = p2.x; cy2 = (p1.y + p2.y) / 2;
+        const laneIdx = Math.max(0, powerGapWires.indexOf(w));
+        const laneCount = Math.max(1, powerGapWires.length);
+        const midY = (p1.y + p2.y) / 2 + (laneIdx - (laneCount - 1) / 2) * 11;
+        d = `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} L ${p1.x.toFixed(1)} ${midY.toFixed(1)} L ${p2.x.toFixed(1)} ${midY.toFixed(1)} L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+        lx = (p1.x + p2.x) / 2;
+        ly = midY;
       } else {
-        const midX = (p1.x + p2.x) / 2;
-        cx1 = midX; cy1 = p1.y;
-        cx2 = midX; cy2 = p2.y;
+        const isLeft = Math.min(a.x, b.x) < mcu.x;
+        const laneArr = isLeft ? leftGapWires : rightGapWires;
+        const laneIdx = Math.max(0, laneArr.indexOf(w));
+        const laneCount = Math.max(1, laneArr.length);
+        const gapLeft = isLeft ? 214 : 508;
+        const gapRight = isLeft ? 312 : 606;
+        const laneX = gapLeft + 14 + ((laneIdx + 0.5) / laneCount) * (gapRight - gapLeft - 28);
+        d = `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} L ${laneX.toFixed(1)} ${p1.y.toFixed(1)} L ${laneX.toFixed(1)} ${p2.y.toFixed(1)} L ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+        lx = laneX;
+        ly = (p1.y + p2.y) / 2;
       }
 
-      const d = `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} C ${cx1.toFixed(1)} ${cy1.toFixed(1)}, ${cx2.toFixed(1)} ${cy2.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
-      // Stagger pin badges along curve so neighboring labels never stack on top of each other
-      const tPos = 0.35 + ((idx % 3) * 0.15);
-      const lx = (1 - tPos) * p1.x + tPos * p2.x;
-      const ly = (1 - tPos) * p1.y + tPos * p2.y;
-      const pinBadge = `${String(w.fromPin || "SIG").slice(0, 8)} → ${String(w.toPin || "PIN").slice(0, 8)}`;
-      const bw = Math.max(58, pinBadge.length * 5.3 + 10);
+      const fPin = String(w.fromPin || "SIG").slice(0, 7);
+      const tPin = String(w.toPin || "PIN").slice(0, 7);
+      const p1LabelX = sideA === "right" ? p1.x + 6 : sideA === "left" ? p1.x - 6 : p1.x + 5;
+      const p1Anchor = sideA === "left" ? "end" : "start";
+      const p2LabelX = sideB === "right" ? p2.x + 6 : sideB === "left" ? p2.x - 6 : p2.x + 5;
+      const p2Anchor = sideB === "left" ? "end" : "start";
 
       return `<g opacity="${opacity}">
-        <path d="${d}" fill="none" stroke="#ffffff" stroke-width="${strokeW + 2.6}" stroke-linecap="round" opacity="0.9"/>
-        <path d="${d}" fill="none" stroke="${color}" stroke-width="${strokeW}" stroke-linecap="round"/>
-        <circle cx="${p1.x.toFixed(1)}" cy="${p1.y.toFixed(1)}" r="4.8" fill="#fbbf24" stroke="${color}" stroke-width="1.8"/>
-        <circle cx="${p2.x.toFixed(1)}" cy="${p2.y.toFixed(1)}" r="4.8" fill="#fbbf24" stroke="${color}" stroke-width="1.8"/>
-        <rect x="${(lx - bw / 2).toFixed(1)}" y="${(ly - 8).toFixed(1)}" width="${bw.toFixed(1)}" height="15.5" rx="4" fill="#ffffff" stroke="${color}" stroke-width="1.1"/>
-        <text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" font-size="8.2" font-weight="700" text-anchor="middle" fill="#0f172a" font-family="ui-monospace, monospace">${escapeHtml(pinBadge)}</text>
+        <path d="${d}" fill="none" stroke="#ffffff" stroke-width="${strokeW + 2.8}" stroke-linejoin="round" stroke-linecap="round" opacity="0.92"/>
+        <path d="${d}" fill="none" stroke="${color}" stroke-width="${strokeW}" stroke-linejoin="round" stroke-linecap="round"/>
+        <circle cx="${p1.x.toFixed(1)}" cy="${p1.y.toFixed(1)}" r="4.4" fill="#fbbf24" stroke="${color}" stroke-width="1.8"/>
+        <circle cx="${p2.x.toFixed(1)}" cy="${p2.y.toFixed(1)}" r="4.4" fill="#fbbf24" stroke="${color}" stroke-width="1.8"/>
+        <text x="${p1LabelX.toFixed(1)}" y="${(p1.y - 4.5).toFixed(1)}" font-size="7.6" font-weight="800" text-anchor="${p1Anchor}" fill="#0f172a" font-family="ui-monospace, monospace">${escapeHtml(fPin)}</text>
+        <text x="${p2LabelX.toFixed(1)}" y="${(p2.y - 4.5).toFixed(1)}" font-size="7.6" font-weight="800" text-anchor="${p2Anchor}" fill="#0f172a" font-family="ui-monospace, monospace">${escapeHtml(tPin)}</text>
+        <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="8.2" fill="${color}" stroke="#ffffff" stroke-width="1.6"/>
+        <text x="${lx.toFixed(1)}" y="${(ly + 2.8).toFixed(1)}" font-size="8.2" font-weight="800" text-anchor="middle" fill="#ffffff" font-family="system-ui, sans-serif">${wireNum}</text>
       </g>`;
     })
     .join("");

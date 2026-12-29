@@ -18,13 +18,13 @@ import { getSessionUser } from "./auth.js";
 // Lightweight per-isolate rate limiter (burst + daily bucket).
 // For multi-region strict quotas, bind Cloudflare KV or Turnstile.
 const rateBuckets = new Map();
-const MAX_HISTORY_MESSAGES = 20;
-const MAX_MESSAGE_CHARS = 5000;
-const MAX_SYSTEM_CHARS = 10000;
+const MAX_HISTORY_MESSAGES = 24;
+const MAX_MESSAGE_CHARS = 10000;
+const MAX_SYSTEM_CHARS = 16000;
 const MAX_ATTACHMENTS = 4;
 const MAX_ATTACHMENT_B64_CHARS = 5200000; // ~3.8 MB raw file
-const MAX_TEXT_ATTACHMENT_CHARS = 12000;
-const UPSTREAM_TIMEOUT_MS = 28000;
+const MAX_TEXT_ATTACHMENT_CHARS = 16000;
+const UPSTREAM_TIMEOUT_MS = 55000;
 const ALLOWED_BINARY_MIMES = new Set([
   "image/jpeg",
   "image/png",
@@ -151,7 +151,7 @@ function buildGeminiBody({ systemPrompt, history, userMessage, attachments = [] 
   ];
   const body = {
     contents,
-    generationConfig: { temperature: 0.55, maxOutputTokens: 4096 },
+    generationConfig: { temperature: 0.55, maxOutputTokens: 8192 },
   };
   if (systemPrompt) {
     body.systemInstruction = { parts: [{ text: systemPrompt }] };
@@ -172,7 +172,7 @@ async function callOpenAICompatible({ endpoint, apiKey, model, systemPrompt, his
       model,
       messages,
       temperature: 0.55,
-      max_tokens: 4096,
+      max_tokens: 8192,
     }),
   });
   if (!res.ok) {
@@ -198,7 +198,7 @@ async function streamOpenAICompatible({ endpoint, apiKey, model, systemPrompt, h
       model,
       messages,
       temperature: 0.55,
-      max_tokens: 4096,
+      max_tokens: 8192,
       stream: true,
     }),
   });

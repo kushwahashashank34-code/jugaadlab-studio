@@ -1284,9 +1284,12 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
   border-color: rgba(130, 148, 255, 0.7);
 }
 @media (max-width: 960px) {
-  .chat-scroll { padding-left: 14px; padding-right: 14px; }
-  .chat-inner { max-width: none; }
-  .msg-row.assistant .msg-col { max-width: none; }
+  .chat-scroll { padding-left: 8px; padding-right: 8px; padding-top: 12px; }
+  .chat-inner { max-width: none; gap: 12px; }
+  .composer-dock { padding: 8px 8px 10px; }
+  .msg-row.assistant { flex-direction: column; gap: 4px; }
+  .msg-row.assistant .msg-avatar { width: 24px; height: 24px; border-radius: 8px; }
+  .msg-row.assistant .msg-col { width: 100%; max-width: none; }
   [data-theme="dark"] .topbar,
   [data-theme="dark"] .composer-dock {
     background: rgba(11, 13, 18, 0.82);
@@ -1297,4 +1300,246 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
     backdrop-filter: blur(24px) saturate(140%);
     -webkit-backdrop-filter: blur(24px) saturate(140%);
   }
+}
+
+/* ==========================================================================
+   JugaadLab v3 — Full-Width Reading + Component Photo Cards + Flow Charts
+   + Modern Liquid Glass / Water-Drop Glossy Icons & Controls
+   ========================================================================== */
+.chat-inner { max-width: 1120px; }
+.msg-row.assistant { gap: 8px; }
+.msg-row.assistant .msg-bubble { font-size: 14.5px; line-height: 1.62; padding: 2px 0; }
+.md-h-1 { font-size: 22px !important; border-left: 0 !important; background: none !important; padding: 4px 0 2px !important; color: var(--text) !important; letter-spacing: -0.025em; }
+.md-h-2 { font-size: 18px !important; }
+.md-h-3 { font-size: 15.5px !important; }
+
+/* Real Component Side-by-Side Photo Cards (ChatGPT-style!) */
+.md-part-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+}
+[data-theme="dark"] .md-part-card {
+  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.md-part-thumb {
+  width: 68px;
+  height: 68px;
+  flex: 0 0 68px;
+  border-radius: 13px;
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+.md-part-thumb::after {
+  content: attr(data-fallback);
+  position: absolute;
+  font-size: 16px;
+  font-weight: 800;
+  color: #334155;
+  z-index: 0;
+}
+.md-part-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  position: relative;
+  z-index: 1;
+  background: #ffffff;
+}
+.img-fallback-hidden { opacity: 0 !important; }
+.md-part-info { min-width: 0; flex: 1; }
+.md-part-title { font-size: 14.5px; font-weight: 800; color: var(--text); margin-bottom: 3px; }
+.md-part-desc { font-size: 13px; line-height: 1.48; color: var(--text-muted); }
+
+/* Auto mini real photo beside component names inside tables */
+.md-td-part {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.md-mini-thumb {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 7px;
+  object-fit: cover;
+  background: #fff;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+/* 2-Column Visual Grid (Working States & Future Improvements) */
+.md-img-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0 16px;
+}
+.md-img-grid-item {
+  margin: 0;
+  border-radius: 15px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+}
+[data-theme="dark"] .md-img-grid-item {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.md-img-grid-item img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  display: block;
+  background: var(--surface-2);
+}
+.md-img-grid-item figcaption {
+  padding: 8px 9px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.md-img-grid-item figcaption strong { color: var(--text); font-size: 12.5px; }
+.md-img-grid-item figcaption span { color: var(--text-muted); }
+
+/* Vertical Connected Working Flow Chart */
+.md-flow-box {
+  margin: 12px 0 16px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+[data-theme="dark"] .md-flow-box {
+  background: rgba(15, 23, 42, 0.65);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.md-flow-step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 750;
+  text-align: center;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.md-flow-step.flow-a { background: rgba(16, 185, 129, 0.16); color: #10b981; border-color: rgba(16, 185, 129, 0.32); }
+.md-flow-step.flow-b { background: rgba(59, 130, 246, 0.16); color: #60a5fa; border-color: rgba(59, 130, 246, 0.32); }
+.md-flow-step.flow-c { background: rgba(168, 85, 247, 0.16); color: #c084fc; border-color: rgba(168, 85, 247, 0.32); }
+.md-flow-num {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+  color: #0f172a;
+  display: inline-grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+.md-flow-arrow { text-align: center; font-size: 14px; font-weight: 800; color: var(--text-soft); line-height: 1; padding: 1px 0; }
+
+/* Liquid Glass / Water-Drop Glossy Icons & Buttons */
+.brand-badge,
+.msg-avatar,
+.send-btn,
+.icon-btn,
+.tool-icon-well,
+.pill-btn,
+.action-pill,
+.depth-pill {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.icon-btn,
+.pill-btn,
+.action-pill,
+.tool-icon-well {
+  border-radius: 13px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.86), rgba(241, 245, 249, 0.68));
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 6px 18px rgba(15, 23, 42, 0.08),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.95),
+    inset 0 -2px 5px rgba(37, 99, 235, 0.06);
+}
+[data-theme="dark"] .icon-btn,
+[data-theme="dark"] .pill-btn,
+[data-theme="dark"] .action-pill,
+[data-theme="dark"] .tool-icon-well {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.05) 58%, rgba(56, 189, 248, 0.08));
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.32),
+    inset 0 1.5px 1.2px rgba(255, 255, 255, 0.38),
+    inset 0 -3px 8px rgba(59, 130, 246, 0.16);
+}
+
+.brand-badge,
+.msg-avatar,
+.send-btn,
+.pill-btn.accent {
+  border-radius: 13px;
+  background: linear-gradient(145deg, #60a5fa 0%, #2563eb 52%, #059669 100%);
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  box-shadow:
+    0 8px 22px rgba(37, 99, 235, 0.34),
+    inset 0 2px 2px rgba(255, 255, 255, 0.55),
+    inset 0 -3px 6px rgba(2, 6, 23, 0.22);
+}
+
+/* Water-drop top-left glossy reflection arc */
+.icon-btn::before,
+.brand-badge::before,
+.msg-avatar::before,
+.send-btn::before,
+.tool-icon-well::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 14%;
+  right: 14%;
+  height: 40%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.48), rgba(255, 255, 255, 0.04));
+  pointer-events: none;
+}
+
+.icon-btn:active,
+.pill-btn:active,
+.action-pill:active,
+.send-btn:active,
+.tool-card:active {
+  transform: scale(0.93);
+}
+.icon-btn:hover,
+.pill-btn:hover,
+.action-pill:hover {
+  transform: translateY(-1px);
+  border-color: rgba(96, 165, 250, 0.65);
 }
