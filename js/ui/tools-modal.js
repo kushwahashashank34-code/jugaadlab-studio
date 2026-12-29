@@ -21,6 +21,7 @@ import {
 import { askAiOnce } from "../engine/ai-client.js";
 import { encodeProjectShareUrl } from "../engine/exporter.js";
 import { buildWokwiDiagram } from "../engine/wokwi-circuit.js";
+import { buildSchematicSvg } from "../engine/diagram.js";
 import { analyzeCircuitSafety } from "../engine/validator.js";
 import { calculateBom } from "../engine/matcher.js";
 import { icon } from "./icons.js";
@@ -131,7 +132,8 @@ export function decodePortfolioShareHash(hash = "") {
 const TOOL_ITEMS = [
   { id: "finder", ic: "search", name: "Kit Finder & Search", sub: "Parts se project dhundo" },
   { id: "error", ic: "bug", name: "Error Fixer", sub: "Arduino / Python error fix" },
-  { id: "doctor", ic: "camera", name: "Circuit Doctor & Scan", sub: "Photo se wiring/part check" },
+  { id: "doctor", ic: "camera", name: "Component Scanner", sub: "Camera scan & pinout guide" },
+  { id: "ar", ic: "layers", name: "AR Circuit Viewer", sub: "Camera + 3D circuit overlay" },
   { id: "viva", ic: "mic", name: "AI Viva Practice", sub: "Questions, marks /10 & score" },
   { id: "weather", ic: "activity", name: "Live Weather Lab", sub: "City weather → IoT ideas" },
   { id: "portfolio", ic: "layers", name: "My Portfolio Link", sub: "Shareable project showcase" },
@@ -266,6 +268,14 @@ export function renderToolsModal(state, activeTool, { onSelectProject, onPromptS
   }
 
   if (activeTool === "doctor") {
+    const quickPins = [
+      ["HC-SR04 Ultrasonic", "VCC(5V) · TRIG · ECHO · GND", "Distance 2–400cm"],
+      ["SG90 Micro Servo", "Orange(SIG) · Red(5V) · Brown(GND)", "Use ext. 5V for stability"],
+      ["MQ-2 / MQ-135 Gas", "VCC(5V) · GND · AOUT · DOUT", "Use 1k+2k divider for ESP32"],
+      ["DHT11 / DHT22", "VCC(3.3–5V) · DATA · GND", "Add 10kΩ pull-up on DATA"],
+      ["1-Ch Relay Module", "VCC(5V) · GND · IN · COM/NO", "Low-voltage demo loads only"],
+      ["0.96\" OLED (I2C)", "VCC · GND · SCL · SDA", "Uno: A5/A4 · ESP32: 22/21"],
+    ];
     body.innerHTML = `
       <p class="muted-note">Apne <strong>breadboard/circuit ki photo</strong> ya kisi unknown <strong>sensor ki photo</strong> click/upload karo — AI wiring mistakes aur pin details batayega!</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
@@ -274,7 +284,43 @@ export function renderToolsModal(state, activeTool, { onSelectProject, onPromptS
         <input type="file" id="tm-doc-cam-input" accept="image/*" capture="environment" hidden />
         <input type="file" id="tm-doc-file-input" accept="image/*" hidden />
       </div>
-      <div id="tm-doc-output" class="muted-note">Tip: Clear bright photo lo jisme pins & wire colors dikhein.</div>`;
+      <div id="tm-doc-output" class="muted-note" style="margin-bottom:10px">Tip: Clear bright photo lo jisme pins &amp; wire colors dikhein.</div>
+      <div class="card">
+        <div class="card-title">⚡ Offline Quick Pinout Guide</div>
+        ${quickPins.map(([n, p, tip]) => `<div style="padding:6px 0;border-bottom:1px dashed var(--border);font-size:12px">
+          <strong>${escapeHtml(n)}</strong> — <code class="md-code">${escapeHtml(p)}</code>
+          <div class="muted-note" style="margin:2px 0 0;font-size:11px">${escapeHtml(tip)}</div>
+        </div>`).join("")}
+      </div>`;
+    return;
+  }
+
+  if (activeTool === "ar") {
+    if (!bp) {
+      body.innerHTML = `<div class="card warning">Pehle chat me koi project blueprint kholo — phir camera ya 3D workbench par uska <strong>live AR Circuit Overlay</strong> dikhega!</div>`;
+      return;
+    }
+    const ar = state.toolAr || { opacity: 82, scale: 100, tilt: 14 };
+    const svg = buildSchematicSvg(bp);
+    body.innerHTML = `
+      <div class="card" style="margin-bottom:10px">
+        <div class="card-title">📱 AR Circuit Viewer — ${escapeHtml(bp.title)}</div>
+        <p class="muted-note" style="margin:0">Camera ON karke apna breadboard neeche rakho aur circuit diagram ko real table par align karo (ya 3D Tilt mode mein dekho).</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <button type="button" class="btn-primary" id="tm-ar-cam-start">📷 Start Camera Overlay</button>
+        <button type="button" class="pill-btn hidden" id="tm-ar-cam-stop">⏹ Stop Camera</button>
+      </div>
+      <div id="tm-ar-stage" style="position:relative;overflow:hidden;border-radius:14px;background:linear-gradient(135deg,#0f172a,#1e293b);min-height:260px;border:1px solid var(--border);display:grid;place-items:center;perspective:900px">
+        <video id="tm-ar-video" autoplay playsinline muted style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none"></video>
+        <div id="tm-ar-overlay" style="position:relative;z-index:2;width:96%;opacity:${ar.opacity / 100};transform:scale(${ar.scale / 100}) rotateX(${ar.tilt}deg);transition:transform 0.1s ease,opacity 0.1s ease;border-radius:10px;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,0.45)">${svg}</div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px">
+        <label style="font-size:11px;font-weight:700">Opacity<input type="range" id="tm-ar-opacity" class="sim-slider" min="25" max="100" value="${ar.opacity}" /></label>
+        <label style="font-size:11px;font-weight:700">Zoom<input type="range" id="tm-ar-scale" class="sim-slider" min="60" max="135" value="${ar.scale}" /></label>
+        <label style="font-size:11px;font-weight:700">3D Tilt<input type="range" id="tm-ar-tilt" class="sim-slider" min="0" max="40" value="${ar.tilt}" /></label>
+      </div>
+      <div id="tm-ar-note" class="muted-note" style="margin-top:6px">Note: Camera sirf aapke phone par chalta hai — koi video upload nahi hota.</div>`;
     return;
   }
 
@@ -504,12 +550,17 @@ export function renderToolsModal(state, activeTool, { onSelectProject, onPromptS
 
   if (activeTool === "team") {
     const link = bp ? encodeProjectShareUrl(bp) : window.location.href;
+    const roomCode = (bp?.title || "LAB").replace(/[^A-Za-z0-9]/g, "").slice(0, 6).toUpperCase() + "-" + ((bp?.wiring || []).length || 1) + "W";
     body.innerHTML = `
-      <p class="muted-note">Is project link ko WhatsApp group me apne <strong>classmates / team members</strong> ko bhejo — wo bhi wahi diagram, parts list aur checklist khol sakte hain!</p>
+      <div class="card" style="margin-bottom:10px">
+        <div class="card-title"><span>🤝 Live Team Collaboration</span><span class="badge ok">Room: ${escapeHtml(roomCode)}</span></div>
+        <p class="muted-note" style="margin:0">Is link ko classmates / team members ko bhejo — wo wahi exact blueprint, diagram aur checklist khol sakte hain, aur <strong>Community Hub</strong> mein saath live chat kar sakte ho!</p>
+      </div>
       <div class="field-group"><input type="text" class="field-input" readonly value="${escapeHtml(link)}" /></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button type="button" class="btn-primary" id="tm-team-copy">📋 Copy Team Link</button>
-        <a class="pill-btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Hey! Hamare JugaadLab project ko yahan kholo: ${link}`)}">💬 Share on WhatsApp</a>
+        <a class="pill-btn" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(`Hey! Hamare JugaadLab project (Room ${roomCode}) ko yahan kholo: ${link}`)}">💬 Share on WhatsApp</a>
+        <button type="button" class="pill-btn" id="tm-team-open-comm">👥 Open Live Chat</button>
       </div>`;
   }
 }
@@ -531,6 +582,18 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
         const inp = document.getElementById("tm-finder-q");
         if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
       }, 0);
+    }
+    if (e.target.id === "tm-ar-opacity" || e.target.id === "tm-ar-scale" || e.target.id === "tm-ar-tilt") {
+      state.toolAr = {
+        opacity: Number(document.getElementById("tm-ar-opacity")?.value || 82),
+        scale: Number(document.getElementById("tm-ar-scale")?.value || 100),
+        tilt: Number(document.getElementById("tm-ar-tilt")?.value || 14),
+      };
+      const ov = document.getElementById("tm-ar-overlay");
+      if (ov) {
+        ov.style.opacity = String(state.toolAr.opacity / 100);
+        ov.style.transform = `scale(${state.toolAr.scale / 100}) rotateX(${state.toolAr.tilt}deg)`;
+      }
     }
     if (e.target.id === "tm-port-name") {
       state.toolPortfolioName = e.target.value;
@@ -820,6 +883,40 @@ export function bindToolsModalEvents(state, { onSelectTool, onSelectProject, onP
       return;
     }
 
+    if (e.target.closest("#tm-ar-cam-start")) {
+      const video = document.getElementById("tm-ar-video");
+      const stopBtn = document.getElementById("tm-ar-cam-stop");
+      const note = document.getElementById("tm-ar-note");
+      if (!navigator.mediaDevices?.getUserMedia) {
+        if (note) note.textContent = "Camera unavailable on this browser — 3D Tilt mode ready hai!";
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+        state.arStream = stream;
+        if (video) { video.srcObject = stream; video.style.display = "block"; }
+        if (stopBtn) stopBtn.classList.remove("hidden");
+        if (note) note.textContent = "✅ Live camera active — opacity/zoom/tilt sliders se circuit align karo!";
+      } catch {
+        if (note) note.textContent = "Camera permission nahi mili — 3D Tilt preview use karo!";
+      }
+      return;
+    }
+    if (e.target.closest("#tm-ar-cam-stop")) {
+      if (state.arStream) {
+        state.arStream.getTracks().forEach((tr) => tr.stop());
+        state.arStream = null;
+      }
+      const video = document.getElementById("tm-ar-video");
+      if (video) { video.srcObject = null; video.style.display = "none"; }
+      e.target.closest("#tm-ar-cam-stop")?.classList.add("hidden");
+      return;
+    }
+    if (e.target.closest("#tm-team-open-comm")) {
+      document.getElementById("tools-modal")?.classList.add("hidden");
+      document.getElementById("btn-open-community")?.click();
+      return;
+    }
     if (e.target.closest("#tm-team-copy")) {
       const bp = state.threads.find((t) => t.id === state.activeThreadId)?.blueprint;
       onCopy(bp ? encodeProjectShareUrl(bp) : window.location.href, "Team link copied!");
