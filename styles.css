@@ -1562,3 +1562,33 @@ button, input, textarea, select { font-family: inherit; color: inherit; touch-ac
   transform: translateY(-1px);
   border-color: rgba(59, 130, 246, 0.55);
 }
+
+/* Clean, Spacious Topbar & Comfortable Scrollable Workbench Tabs */
+.topbar { padding: 0 10px; gap: 6px; }
+.topbar-right { gap: 6px; flex-shrink: 0; }
+.topbar-right .pill-btn { height: 32px; padding: 0 10px; font-size: 12px; }
+.wb-tabs {
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  scroll-snap-type: x proximity;
+}
+.wb-tab {
+  border-radius: 999px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  background: var(--surface-2);
+  font-size: 12px;
+  font-weight: 700;
+  scroll-snap-align: start;
+}
+.wb-tab.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: rgba(59, 130, 246, 0.35);
+  border-bottom-color: rgba(59, 130, 246, 0.35);
+}
+@media (max-width: 560px) {
+  .topbar-right .pill-btn { padding: 0 8px; height: 31px; }
+  .topbar-right .icon-btn { width: 31px; height: 31px; }
+}

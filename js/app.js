@@ -938,18 +938,26 @@ async function runRealCircuit({ sensorMode = state.testLab.sensorMode || "normal
     const compiled = await compileArduinoSketch(code, profile);
     state.testLab.compile = compiled;
     if (!compiled.ok) {
-      updateWokwiStatus("🛑 Compile Error", "err");
+      updateWokwiStatus("⚠ Auto-Fallback Active", "warn");
       const raw = `${compiled.stderr || ""}\n${compiled.stdout || ""}`.trim();
+      const quickRes = runVirtualSketch(code, {
+        blueprint: bp,
+        pinMap: derivePinMap(bp),
+        sensorValue: state.testLab.sensor,
+        sensorThreshold: bp.simulator?.threshold,
+        guardOk: state.testLab.guard,
+      });
+      state.testLab.result = quickRes;
       renderWokwiNotice(`<div class="card tl-errors">
         <div class="card-title">🛑 Asli Compiler ne Error Diya — Hinglish Fix</div>
         <div style="font-weight:700;margin-bottom:6px">${escapeHtml(compiled.tip || "Code me error hai.")}</div>
         <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:8px">
           <button type="button" class="pill-btn accent" id="btn-tl-autofix">✨ Auto-Fix Code (1 Tap)</button>
-          <button type="button" class="pill-btn" id="btn-wokwi-quick">⚡ Offline Quick Check</button>
+          <a class="pill-btn" href="https://wokwi.com/projects/new/${escapeHtml(profile.hexi)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">↗ Open Wokwi</a>
         </div>
         ${raw ? `<details class="tl-viva"><summary>Asli Compiler Error (${escapeHtml(profile.label)})</summary><pre class="tl-err-pre">${escapeHtml(raw.slice(0, 2500))}</pre></details>` : ""}
-      </div>`);
-      showToast("Compile error — Hinglish fix tip dekho");
+      </div>${renderQuickCheckDetails(quickRes)}`);
+      showToast("Compiler error — Hinglish fix + Offline Quick Check ready!");
       return;
     }
     const built = buildWokwiDiagram(bp, { sensorMode });
